@@ -284,6 +284,9 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # Ask for confirmation before closing a workspace
 # confirm_close = true
 
+# Keep an open popup visible when you switch tabs instead of leaving it on the tab it opened in.
+# popup_follows_focus = false
+
 # Ask for a tab name before creating a new tab.
 # Set false to create tabs immediately with generated names.
 # prompt_new_tab_name = true

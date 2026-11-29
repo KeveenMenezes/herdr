@@ -3125,6 +3125,52 @@ async fn client_shell_streams_and_targets_popup_terminal_content() {
 }
 
 #[tokio::test]
+async fn popup_follows_the_foreground_client_to_another_tab_only_when_enabled() {
+    for follows in [false, true] {
+        let mut server = test_headless_server();
+        server.app.state.popup_follows_focus = follows;
+        let mut workspace = crate::workspace::Workspace::test_new("tab-popup");
+        let first_pane = workspace.tabs[0].root_pane;
+        let second_tab = workspace.test_add_tab(Some("second"));
+        let second_pane = workspace.tabs[second_tab].root_pane;
+        workspace.insert_test_runtime(
+            first_pane,
+            crate::terminal::TerminalRuntime::test_with_screen_bytes(80, 23, b"FIRST"),
+        );
+        workspace.insert_test_runtime(
+            second_pane,
+            crate::terminal::TerminalRuntime::test_with_screen_bytes(80, 23, b"SECOND"),
+        );
+        server.app.state.workspaces = vec![workspace];
+        server.app.state.active = Some(0);
+        server.app.state.selected = 0;
+        server.app.state.mode = crate::app::Mode::Terminal;
+        let first_tab_id = server.app.public_tab_id(0, 0).unwrap();
+        let second_tab_id = server.app.public_tab_id(0, second_tab).unwrap();
+
+        let (control, render) = connect_matching_test_shell(&mut server, 31);
+        let _ = control.recv().expect("snapshot");
+        server.foreground_client_id = Some(31);
+        server.app.install_test_popup_runtime(
+            crate::terminal::TerminalRuntime::test_with_screen_bytes(40, 12, b"POPUP"),
+        );
+        server.popup_owner_tab_id = Some(first_tab_id);
+        assert!(server.focus_shell_client_on_tab(31, &second_tab_id));
+        while render.try_recv().is_ok() {}
+
+        server.render_and_stream();
+        assert_eq!(
+            recv_pane_surface(&render, "second tab surface")
+                .popup
+                .is_some(),
+            follows
+        );
+        assert_eq!(server.client_shows_popup(31), follows);
+        shutdown_test_runtimes(&mut server);
+    }
+}
+
+#[tokio::test]
 async fn terminal_popup_is_visible_and_modal_only_on_its_owning_tab() {
     let mut server = test_headless_server();
     let mut workspace = crate::workspace::Workspace::test_new("tab-popup");

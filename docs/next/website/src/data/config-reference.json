@@ -953,6 +953,12 @@
           "description": "Ask for confirmation before closing a workspace."
         },
         {
+          "key": "ui.popup_follows_focus",
+          "type": "boolean",
+          "default": "false",
+          "description": "Keep an open popup visible on the foreground client when it switches tabs, instead of leaving it on the tab it opened in."
+        },
+        {
           "key": "ui.prompt_new_tab_name",
           "type": "boolean",
           "default": "true",

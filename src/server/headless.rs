@@ -1201,8 +1201,8 @@ impl HeadlessServer {
                 else {
                     return false;
                 };
-                let popup_blocks_input = self.app.state.popup_pane.is_some()
-                    && self.popup_owner_tab_id == self.shell_tab_id_for_client(client_id);
+                let popup_blocks_input =
+                    self.app.state.popup_pane.is_some() && self.client_shows_popup(client_id);
                 if popup_blocks_input
                     || !self.shell_client_views_pane(client_id, workspace_index, runtime_pane_id)
                 {
@@ -1243,8 +1243,7 @@ impl HeadlessServer {
                 else {
                     return false;
                 };
-                if popup_terminal_id.as_str() != terminal_id
-                    || self.popup_owner_tab_id != self.shell_tab_id_for_client(client_id)
+                if popup_terminal_id.as_str() != terminal_id || !self.client_shows_popup(client_id)
                 {
                     return false;
                 }
@@ -2425,8 +2424,8 @@ impl HeadlessServer {
                     runtime.current_size(),
                     runtime.pixel_size(),
                 );
-                let popup_blocks_input = self.app.state.popup_pane.is_some()
-                    && self.popup_owner_tab_id == self.shell_tab_id_for_client(client_id);
+                let popup_blocks_input =
+                    self.app.state.popup_pane.is_some() && self.client_shows_popup(client_id);
                 if popup_blocks_input
                     || !self.shell_client_views_pane(client_id, workspace_index, runtime_pane_id)
                 {
@@ -2527,7 +2526,7 @@ impl HeadlessServer {
                     runtime.current_size(),
                     runtime.pixel_size(),
                 );
-                if self.popup_owner_tab_id != self.shell_tab_id_for_client(client_id) {
+                if !self.client_shows_popup(client_id) {
                     let releases = events
                         .into_iter()
                         .filter(client_pane_input_releases_press)

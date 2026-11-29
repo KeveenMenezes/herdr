@@ -89,6 +89,16 @@ impl HeadlessServer {
             .and_then(|target| self.tab_id_for_target(target))
     }
 
+    /// Whether this client shows the popup and routes input to it. A popup belongs to the tab
+    /// it opened in; with `ui.popup_follows_focus` the foreground client also shows it from any
+    /// tab, so moving focus away cannot hide a popup that still blocks new ones.
+    pub(super) fn client_shows_popup(&self, client_id: u64) -> bool {
+        self.popup_owner_tab_id == self.shell_tab_id_for_client(client_id)
+            || (self.app.state.popup_follows_focus
+                && self.app.state.popup_pane.is_some()
+                && self.foreground_client_id == Some(client_id))
+    }
+
     fn client_shell_topology(&self) -> ClientShellTopology {
         let focused_workspace_id = self
             .app

@@ -290,6 +290,54 @@ impl TileLayout {
         true
     }
 
+    /// Move a pane to an edge of the layout: a full-height column for `Left`
+    /// and `Right`, a full-width row for `Up` and `Down`. The other panes keep
+    /// their tree, and so their arrangement and ratios, as the other side of a
+    /// new root split. The moved pane takes the share an extra equal column
+    /// (or row) would have: 1/(n+1), where n is the number of columns (or rows)
+    /// the remaining panes span, clamped like any split ratio. Focus is left
+    /// alone. Returns false, leaving the layout untouched, when the pane is
+    /// missing, alone in the layout, or already spans that whole edge.
+    pub fn move_pane_to_edge(&mut self, pane_id: PaneId, edge: NavDirection) -> bool {
+        let (direction, pane_first) = match edge {
+            NavDirection::Left => (Direction::Horizontal, true),
+            NavDirection::Right => (Direction::Horizontal, false),
+            NavDirection::Up => (Direction::Vertical, true),
+            NavDirection::Down => (Direction::Vertical, false),
+        };
+        if self.pane_count() <= 1
+            || !self.pane_ids().contains(&pane_id)
+            || spans_edge(&self.root, pane_id, direction, pane_first)
+        {
+            return false;
+        }
+        // remove_pane only yields None for a tree holding nothing but
+        // `pane_id`, which the placeholder already restores.
+        let old = std::mem::replace(&mut self.root, Node::Pane(pane_id));
+        let Some(rest) = remove_pane(old, pane_id) else {
+            return false;
+        };
+        let share = 1.0 / (lanes_across(&rest, direction) + 1) as f32;
+        let pane = Box::new(Node::Pane(pane_id));
+        let rest = Box::new(rest);
+        self.root = if pane_first {
+            Node::Split {
+                direction,
+                ratio: valid_split_ratio(share),
+                first: pane,
+                second: rest,
+            }
+        } else {
+            Node::Split {
+                direction,
+                ratio: valid_split_ratio(1.0 - share),
+                first: rest,
+                second: pane,
+            }
+        };
+        true
+    }
+
     /// Set the ratio of a split node at the given path.
     pub fn set_ratio_at(&mut self, path: &[bool], ratio: f32) -> bool {
         set_ratio_at(&mut self.root, path, ratio.clamp(0.1, 0.9))
@@ -602,6 +650,47 @@ fn swap_pane_ids(node: &mut Node, first: PaneId, second: PaneId) {
         } => {
             swap_pane_ids(first_child, first, second);
             swap_pane_ids(second_child, first, second);
+        }
+    }
+}
+
+/// Whether `target` already fills the edge a `direction` split puts first
+/// (`pane_first`) or last: following that side through splits of the same
+/// direction reaches the pane before any split across it.
+fn spans_edge(node: &Node, target: PaneId, direction: Direction, pane_first: bool) -> bool {
+    match node {
+        Node::Pane(id) => *id == target,
+        Node::Split {
+            direction: split_direction,
+            first,
+            second,
+            ..
+        } if *split_direction == direction => {
+            let edge_child = if pane_first { first } else { second };
+            spans_edge(edge_child, target, direction, pane_first)
+        }
+        Node::Split { .. } => false,
+    }
+}
+
+/// Number of columns (for a horizontal `direction`) or rows (vertical) the
+/// subtree is divided into at its densest cut.
+fn lanes_across(node: &Node, direction: Direction) -> usize {
+    match node {
+        Node::Pane(_) => 1,
+        Node::Split {
+            direction: split_direction,
+            first,
+            second,
+            ..
+        } => {
+            let first = lanes_across(first, direction);
+            let second = lanes_across(second, direction);
+            if *split_direction == direction {
+                first + second
+            } else {
+                first.max(second)
+            }
         }
     }
 }
@@ -990,6 +1079,146 @@ mod tests {
         assert_eq!(pane_rects(&layout), before_rects);
         assert_eq!(split_snapshot(&layout), before_splits);
         assert_eq!(layout.focused(), before_focus);
+    }
+
+    #[test]
+    fn move_pane_to_edge_wraps_the_remaining_tree_on_each_edge() {
+        // sample_layout: H(0.3)[1, V(0.6)[2, H(0.4)[3, 4]]], focus on 2.
+        let third = 1.0_f32 / 3.0;
+        for (moved, edge, ids, splits, rect) in [
+            (
+                4,
+                NavDirection::Left,
+                [4, 1, 2, 3],
+                vec![
+                    (Direction::Horizontal, third),
+                    (Direction::Horizontal, 0.3),
+                    (Direction::Vertical, 0.6),
+                ],
+                Rect::new(0, 0, 33, 40),
+            ),
+            (
+                1,
+                NavDirection::Right,
+                [2, 3, 4, 1],
+                vec![
+                    (Direction::Horizontal, 1.0 - third),
+                    (Direction::Vertical, 0.6),
+                    (Direction::Horizontal, 0.4),
+                ],
+                Rect::new(67, 0, 33, 40),
+            ),
+            (
+                3,
+                NavDirection::Up,
+                [3, 1, 2, 4],
+                vec![
+                    (Direction::Vertical, third),
+                    (Direction::Horizontal, 0.3),
+                    (Direction::Vertical, 0.6),
+                ],
+                Rect::new(0, 0, 100, 13),
+            ),
+            (
+                2,
+                NavDirection::Down,
+                [1, 3, 4, 2],
+                vec![
+                    (Direction::Vertical, 0.5),
+                    (Direction::Horizontal, 0.3),
+                    (Direction::Horizontal, 0.4),
+                ],
+                Rect::new(0, 20, 100, 20),
+            ),
+        ] {
+            let mut layout = sample_layout();
+            layout.prev_focus = Some(pane(3));
+
+            assert!(layout.move_pane_to_edge(pane(moved), edge), "{edge:?}");
+
+            assert_eq!(layout.pane_ids(), ids.map(pane), "{edge:?}");
+            assert_eq!(split_snapshot(&layout), splits, "{edge:?}");
+            assert_eq!(pane_rect(&layout, pane(moved)), rect, "{edge:?}");
+            assert_eq!(layout.focused(), pane(2));
+            assert_eq!(layout.prev_focus, Some(pane(3)));
+            assert!(!layout.move_pane_to_edge(pane(moved), edge), "{edge:?}");
+        }
+    }
+
+    #[test]
+    fn move_pane_to_edge_keeps_the_other_panes_relative_cells() {
+        // Moving the focused middle pane of a 2x2 grid to the left leaves the
+        // other three where they were relative to each other.
+        let mut layout = TileLayout::from_saved(
+            Node::Split {
+                direction: Direction::Horizontal,
+                ratio: 0.5,
+                first: Box::new(split_node(pane(1), Direction::Vertical, pane(2), 0.5)),
+                second: Box::new(split_node(pane(3), Direction::Vertical, pane(4), 0.5)),
+            },
+            pane(3),
+        );
+
+        assert!(layout.move_pane_to_edge(pane(3), NavDirection::Left));
+
+        let rects = pane_rects(&layout);
+        assert_eq!(rects[0], (pane(3), Rect::new(0, 0, 33, 40)));
+        assert_eq!(rects[1].0, pane(1));
+        assert_eq!(rects[2].0, pane(2));
+        assert_eq!(rects[3].0, pane(4));
+        assert_eq!(rects[1].1.x, rects[2].1.x);
+        assert!(rects[1].1.y < rects[2].1.y);
+        assert!(rects[2].1.x < rects[3].1.x);
+        assert_eq!(rects[3].1.height, 40);
+        assert_eq!(layout.focused(), pane(3));
+    }
+
+    #[test]
+    fn move_pane_to_edge_clamps_the_share_of_a_crowded_axis() {
+        let (mut layout, root) = TileLayout::new();
+        let mut last = root;
+        for _ in 0..11 {
+            last = layout.split_pane(last, Direction::Horizontal, 0.5).unwrap();
+        }
+
+        assert!(layout.move_pane_to_edge(last, NavDirection::Left));
+
+        assert_eq!(layout.pane_count(), 12);
+        assert_eq!(layout.pane_ids()[0], last);
+        assert_eq!(split_snapshot(&layout)[0], (Direction::Horizontal, 0.1));
+    }
+
+    #[test]
+    fn move_pane_to_edge_is_noop_when_nothing_would_change() {
+        let (mut single, root) = TileLayout::new();
+        assert!(!single.move_pane_to_edge(root, NavDirection::Left));
+        assert_eq!(single.pane_ids(), [root]);
+
+        let mut layout = sample_layout();
+        let before_rects = pane_rects(&layout);
+        let before_splits = split_snapshot(&layout);
+        assert!(!layout.move_pane_to_edge(pane(99), NavDirection::Left));
+        assert!(!layout.move_pane_to_edge(pane(1), NavDirection::Left));
+        assert_eq!(pane_rects(&layout), before_rects);
+        assert_eq!(split_snapshot(&layout), before_splits);
+
+        // Already the full-height left column, through a nested split of the
+        // same direction.
+        let mut nested = TileLayout::from_saved(
+            Node::Split {
+                direction: Direction::Horizontal,
+                ratio: 0.7,
+                first: Box::new(split_node(pane(1), Direction::Horizontal, pane(2), 0.4)),
+                second: Box::new(Node::Pane(pane(3))),
+            },
+            pane(1),
+        );
+        let before_splits = split_snapshot(&nested);
+        assert!(!nested.move_pane_to_edge(pane(1), NavDirection::Left));
+        assert_eq!(split_snapshot(&nested), before_splits);
+        // The same pane does not span the top or bottom edge, so those move.
+        assert!(nested.move_pane_to_edge(pane(1), NavDirection::Up));
+        assert_eq!(pane_rect(&nested, pane(1)), Rect::new(0, 0, 100, 20));
     }
 
     #[test]

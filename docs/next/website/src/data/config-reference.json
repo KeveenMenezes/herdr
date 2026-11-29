@@ -764,6 +764,30 @@
           "description": "Swap the focused pane with the pane to the right."
         },
         {
+          "key": "keys.move_pane_left",
+          "type": "keybinding",
+          "default": "unset",
+          "description": "Move the focused pane to the left edge of its tab as a full-height column, keeping the other panes' arrangement. Unset by default."
+        },
+        {
+          "key": "keys.move_pane_down",
+          "type": "keybinding",
+          "default": "unset",
+          "description": "Move the focused pane to the bottom edge of its tab as a full-width row. Unset by default."
+        },
+        {
+          "key": "keys.move_pane_up",
+          "type": "keybinding",
+          "default": "unset",
+          "description": "Move the focused pane to the top edge of its tab as a full-width row. Unset by default."
+        },
+        {
+          "key": "keys.move_pane_right",
+          "type": "keybinding",
+          "default": "unset",
+          "description": "Move the focused pane to the right edge of its tab as a full-height column. Unset by default."
+        },
+        {
           "key": "keys.cycle_pane_next",
           "type": "keybinding",
           "default": "\"prefix+tab\"",

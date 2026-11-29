@@ -28,6 +28,7 @@ const CLIENT_SHELL_METHODS: &[&str] = &[
     "pane.input.set",
     "pane.link.activate",
     "pane.link.resolve",
+    "pane.move_to_edge",
     "pane.rename",
     "pane.resize",
     "pane.scroll",
@@ -296,6 +297,10 @@ mod tests {
         assert_eq!(
             actual.remove("pane.link.resolve").as_deref(),
             Some("f5e4a3e01453ae7b188f127ce951c12c20e0bebcc17cc364eeb6d1a01fd5bf81")
+        );
+        assert_eq!(
+            actual.remove("pane.move_to_edge").as_deref(),
+            Some("096a960e97a16ec38c104b43e36a68e26ed2fcce5ba11280f215e4fff8b55119")
         );
 
         assert_eq!(

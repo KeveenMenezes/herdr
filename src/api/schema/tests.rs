@@ -388,6 +388,37 @@ fn client_action_invoke_request_round_trips() {
 }
 
 #[test]
+fn pane_move_to_edge_request_round_trips() {
+    let request = Request {
+        id: "req_edge".into(),
+        method: Method::PaneMoveToEdge(PaneMoveToEdgeParams {
+            pane_id: Some("w1:p2".into()),
+            edge: PaneDirection::Left,
+        }),
+    };
+    let json = serde_json::to_value(&request).unwrap();
+    assert_eq!(json["method"], "pane.move_to_edge");
+    assert_eq!(json["params"]["pane_id"], "w1:p2");
+    assert_eq!(json["params"]["edge"], "left");
+    let restored: Request = serde_json::from_value(json).unwrap();
+    assert_eq!(restored, request);
+
+    let focused: Request = serde_json::from_value(serde_json::json!({
+        "id": "req_edge",
+        "method": "pane.move_to_edge",
+        "params": { "edge": "down" }
+    }))
+    .unwrap();
+    assert_eq!(
+        focused.method,
+        Method::PaneMoveToEdge(PaneMoveToEdgeParams {
+            pane_id: None,
+            edge: PaneDirection::Down,
+        })
+    );
+}
+
+#[test]
 fn agent_view_requests_round_trip() {
     let set_json = serde_json::json!({
         "id": "view-set",

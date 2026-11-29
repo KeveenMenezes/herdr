@@ -2793,6 +2793,24 @@
           ],
           "type": "object"
         },
+        "PaneMoveToEdgeParams": {
+          "description": "Moves a pane to an edge of its tab: a full-height column for `left` and\n`right`, a full-width row for `up` and `down`.",
+          "properties": {
+            "edge": {
+              "$ref": "#/schemas/request/$defs/PaneDirection"
+            },
+            "pane_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "edge"
+          ],
+          "type": "object"
+        },
         "PaneNeighborParams": {
           "properties": {
             "direction": {
@@ -5523,6 +5541,22 @@
             },
             "params": {
               "$ref": "#/schemas/request/$defs/PaneMoveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "pane.move_to_edge",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/PaneMoveToEdgeParams"
             }
           },
           "required": [
@@ -8284,6 +8318,48 @@
           ],
           "type": "object"
         },
+        "PaneMoveToEdgeReason": {
+          "oneOf": [
+            {
+              "const": "unchanged",
+              "description": "The pane is alone in its tab or already spans that whole edge.",
+              "type": "string"
+            }
+          ]
+        },
+        "PaneMoveToEdgeResult": {
+          "properties": {
+            "changed": {
+              "type": "boolean"
+            },
+            "focused_pane_id": {
+              "type": "string"
+            },
+            "layout": {
+              "$ref": "#/schemas/success_response/$defs/PaneLayoutSnapshot"
+            },
+            "pane_id": {
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "$ref": "#/schemas/success_response/$defs/PaneMoveToEdgeReason"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "changed",
+            "pane_id",
+            "focused_pane_id",
+            "layout"
+          ],
+          "type": "object"
+        },
         "PaneNeighborResult": {
           "properties": {
             "direction": {
@@ -9690,6 +9766,22 @@
               "required": [
                 "type",
                 "move_result"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "move_to_edge": {
+                  "$ref": "#/schemas/success_response/$defs/PaneMoveToEdgeResult"
+                },
+                "type": {
+                  "const": "pane_move_to_edge",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "move_to_edge"
               ],
               "type": "object"
             },

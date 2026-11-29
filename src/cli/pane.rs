@@ -1,12 +1,12 @@
 use crate::api::schema::{
     Method, OutputMatch, PaneCurrentParams, PaneDirection, PaneEdgesParams,
     PaneFocusDirectionParams, PaneInputSetParams, PaneLayoutParams, PaneListParams,
-    PaneMoveDestination, PaneMoveParams, PaneNeighborParams, PaneProcessInfoParams, PaneReadParams,
-    PaneReleaseAgentParams, PaneRenameParams, PaneReportAgentParams, PaneReportAgentSessionParams,
-    PaneReportMetadataParams, PaneResizeParams, PaneRightClickTarget, PaneSendInputParams,
-    PaneSendKeysParams, PaneSendTextParams, PaneSplitParams, PaneSwapParams, PaneTarget,
-    PaneWaitForOutputParams, PaneZoomMode, PaneZoomParams, ReadFormat, ReadSource, Request,
-    SplitDirection,
+    PaneMoveDestination, PaneMoveParams, PaneMoveToEdgeParams, PaneNeighborParams,
+    PaneProcessInfoParams, PaneReadParams, PaneReleaseAgentParams, PaneRenameParams,
+    PaneReportAgentParams, PaneReportAgentSessionParams, PaneReportMetadataParams,
+    PaneResizeParams, PaneRightClickTarget, PaneSendInputParams, PaneSendKeysParams,
+    PaneSendTextParams, PaneSplitParams, PaneSwapParams, PaneTarget, PaneWaitForOutputParams,
+    PaneZoomMode, PaneZoomParams, ReadFormat, ReadSource, Request, SplitDirection,
 };
 
 pub(super) fn run_pane_command(args: &[String]) -> std::io::Result<i32> {
@@ -32,6 +32,7 @@ pub(super) fn run_pane_command(args: &[String]) -> std::io::Result<i32> {
         "split" => pane_split(&args[1..]),
         "swap" => pane_swap(&args[1..]),
         "move" => pane_move(&args[1..]),
+        "move-to-edge" => pane_move_to_edge(&args[1..]),
         "close" => pane_close(&args[1..]),
         "send-text" => pane_send_text(&args[1..]),
         "send-keys" => pane_send_keys(&args[1..]),
@@ -751,6 +752,18 @@ fn pane_swap(args: &[String]) -> std::io::Result<i32> {
     super::runtime::pane_swap(params)
 }
 
+fn pane_move_to_edge(args: &[String]) -> std::io::Result<i32> {
+    let params = match parse_pane_move_to_edge_args(args) {
+        Ok(params) => params,
+        Err(message) => {
+            eprintln!("{message}");
+            return Ok(2);
+        }
+    };
+
+    super::runtime::pane_move_to_edge(params)
+}
+
 fn pane_move(args: &[String]) -> std::io::Result<i32> {
     let params = match parse_pane_move_args(args) {
         Ok(params) => params,
@@ -977,6 +990,44 @@ fn parse_pane_swap_args(args: &[String]) -> Result<PaneSwapParams, String> {
                 .into(),
         ),
     }
+}
+
+fn parse_pane_move_to_edge_args(args: &[String]) -> Result<PaneMoveToEdgeParams, String> {
+    let mut pane_id = None;
+    let mut edge = None;
+
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--pane" => {
+                let Some(value) = args.get(index + 1) else {
+                    return Err("missing value for --pane".into());
+                };
+                pane_id = Some(super::normalize_pane_id(value));
+                index += 2;
+            }
+            "--current" => {
+                pane_id = None;
+                index += 1;
+            }
+            "--edge" => {
+                let Some(value) = args.get(index + 1) else {
+                    return Err("missing value for --edge".into());
+                };
+                edge = Some(parse_pane_direction(value)?);
+                index += 2;
+            }
+            other => return Err(format!("unknown option: {other}")),
+        }
+    }
+
+    let Some(edge) = edge else {
+        return Err(
+            "usage: herdr pane move-to-edge --edge left|right|up|down [--pane ID|--current]".into(),
+        );
+    };
+
+    Ok(PaneMoveToEdgeParams { pane_id, edge })
 }
 
 fn parse_split_direction(value: &str) -> Result<SplitDirection, String> {
@@ -1694,6 +1745,7 @@ fn print_pane_help() {
     eprintln!("  herdr pane move <pane_id> --tab <tab_id> --split right|down [--target-pane ID] [--ratio FLOAT] [--focus|--no-focus]");
     eprintln!("  herdr pane move <pane_id> --new-tab [--workspace ID] [--label TEXT] [--focus|--no-focus]");
     eprintln!("  herdr pane move <pane_id> --new-workspace [--label TEXT] [--tab-label TEXT] [--focus|--no-focus]");
+    eprintln!("  herdr pane move-to-edge --edge left|right|up|down [--pane ID|--current]");
     eprintln!("  herdr pane close <pane_id>");
     eprintln!("  herdr pane send-text <pane_id> <text>");
     eprintln!("  herdr pane send-keys <pane_id> <key> [key ...]");
@@ -2032,6 +2084,22 @@ mod tests {
         assert_eq!(params.pane_id, Some("issue-2".into()));
         assert_eq!(params.direction, PaneDirection::Left);
         assert_eq!(params.amount, Some(0.125));
+    }
+
+    #[test]
+    fn parse_pane_move_to_edge_args_requires_an_edge() {
+        let params =
+            parse_pane_move_to_edge_args(&args(&["--edge", "right", "--pane", "issue-2"])).unwrap();
+        assert_eq!(params.pane_id, Some("issue-2".into()));
+        assert_eq!(params.edge, PaneDirection::Right);
+
+        let params = parse_pane_move_to_edge_args(&args(&["--current", "--edge", "up"])).unwrap();
+        assert_eq!(params.pane_id, None);
+        assert_eq!(params.edge, PaneDirection::Up);
+
+        let err = parse_pane_move_to_edge_args(&args(&["--pane", "issue-2"])).unwrap_err();
+        assert!(err.contains("usage: herdr pane move-to-edge"));
+        assert!(parse_pane_move_to_edge_args(&args(&["--edge", "middle"])).is_err());
     }
 
     #[test]

@@ -7,14 +7,14 @@ use crate::api::schema::{
     PaneFocusDirectionReason, PaneFocusDirectionResult, PaneInfo, PaneInputSetParams,
     PaneLayoutPane, PaneLayoutParams, PaneLayoutRect, PaneLayoutSnapshot, PaneLayoutSplit,
     PaneListParams, PaneMoveDestination, PaneMoveParams, PaneMoveReason, PaneMoveResult,
-    PaneNeighborParams, PaneNeighborResult, PaneProcessInfo, PaneProcessInfoParams,
-    PaneProcessInfoProcess, PaneReadParams, PaneReadResult, PaneReleaseAgentParams,
-    PaneRenameParams, PaneReportAgentParams, PaneReportAgentSessionParams,
-    PaneReportMetadataParams, PaneResizeParams, PaneResizeReason, PaneResizeResult,
-    PaneScrollParams, PaneSelectionReadParams, PaneSendInputParams, PaneSendKeysParams,
-    PaneSendTextParams, PaneSplitParams, PaneSwapParams, PaneSwapReason, PaneSwapResult,
-    PaneTarget, PaneTextPoint, PaneTextRange, PaneZoomMode, PaneZoomParams, PaneZoomReason,
-    PaneZoomResult, ResponseResult,
+    PaneMoveToEdgeParams, PaneMoveToEdgeReason, PaneMoveToEdgeResult, PaneNeighborParams,
+    PaneNeighborResult, PaneProcessInfo, PaneProcessInfoParams, PaneProcessInfoProcess,
+    PaneReadParams, PaneReadResult, PaneReleaseAgentParams, PaneRenameParams,
+    PaneReportAgentParams, PaneReportAgentSessionParams, PaneReportMetadataParams,
+    PaneResizeParams, PaneResizeReason, PaneResizeResult, PaneScrollParams,
+    PaneSelectionReadParams, PaneSendInputParams, PaneSendKeysParams, PaneSendTextParams,
+    PaneSplitParams, PaneSwapParams, PaneSwapReason, PaneSwapResult, PaneTarget, PaneTextPoint,
+    PaneTextRange, PaneZoomMode, PaneZoomParams, PaneZoomReason, PaneZoomResult, ResponseResult,
 };
 use crate::app::actions::{PaneZoomCommand, PaneZoomNoopReason};
 use crate::app::App;
@@ -937,6 +937,70 @@ impl App {
                     reason,
                     source_pane_id: source_public_id,
                     target_pane_id: target_public_id,
+                    focused_pane_id,
+                    layout,
+                },
+            },
+        )
+    }
+
+    /// Moves a pane to an edge of its own tab. Like `pane.swap`, a change keeps
+    /// focus on the moved pane and brings its tab forward; zoom is kept, so a
+    /// zoomed tab shows the moved pane with the layout rearranged underneath.
+    pub(super) fn handle_pane_move_to_edge(
+        &mut self,
+        id: String,
+        params: PaneMoveToEdgeParams,
+    ) -> String {
+        let Some((ws_idx, pane_id)) = self.resolve_optional_pane(params.pane_id.as_deref()) else {
+            return encode_error(id, "pane_not_found", "pane not found");
+        };
+        let Some(tab_idx) = self.state.workspaces[ws_idx].find_tab_index_for_pane(pane_id) else {
+            return pane_not_found(
+                id,
+                &self.public_pane_id(ws_idx, pane_id).unwrap_or_default(),
+            );
+        };
+        let Some(pane_public_id) = self.public_pane_id(ws_idx, pane_id) else {
+            return encode_error(id, "pane_not_found", "pane not found");
+        };
+
+        let previous_focus = self.state.current_pane_focus_target();
+        let changed = self
+            .state
+            .workspaces
+            .get_mut(ws_idx)
+            .and_then(|ws| ws.tabs.get_mut(tab_idx))
+            .is_some_and(|tab| {
+                let changed = tab.layout.move_pane_to_edge(pane_id, params.edge.into());
+                if changed {
+                    tab.layout.focus_pane(pane_id);
+                }
+                changed
+            });
+        if changed {
+            self.state.switch_workspace_tab(ws_idx, tab_idx);
+            self.state
+                .record_pane_focus_change(previous_focus, ws_idx, pane_id);
+            self.state.mark_session_dirty();
+            self.schedule_session_save();
+        }
+
+        let Some(layout) = self.pane_layout_snapshot(ws_idx, tab_idx) else {
+            return encode_error(id, "pane_layout_unavailable", "pane layout unavailable");
+        };
+        let focused_pane_id = layout.focused_pane_id.clone();
+        if changed {
+            self.emit_layout_updated_snapshot(layout.clone());
+        }
+
+        encode_success(
+            id,
+            ResponseResult::PaneMoveToEdge {
+                move_to_edge: PaneMoveToEdgeResult {
+                    changed,
+                    reason: (!changed).then_some(PaneMoveToEdgeReason::Unchanged),
+                    pane_id: pane_public_id,
                     focused_pane_id,
                     layout,
                 },
@@ -4245,6 +4309,152 @@ mod tests {
                 if layout.tab_id == app.public_tab_id(0, 0).unwrap()
                     && (layout.splits[0].ratio - 0.6).abs() < f32::EPSILON
         ));
+    }
+
+    #[test]
+    fn api_pane_move_to_edge_moves_and_focuses_the_pane_and_emits_layout() {
+        let mut app = app_with_linked_worktree();
+        let root = app.state.workspaces[0].tabs[0].root_pane;
+        let right = app.state.workspaces[0].test_split(ratatui::layout::Direction::Horizontal);
+        let bottom_right = app.state.workspaces[0].test_split(ratatui::layout::Direction::Vertical);
+        app.state.workspaces[0].tabs[0].layout.focus_pane(root);
+        crate::ui::compute_view_with_runtime_registry(
+            &mut app.state,
+            &crate::terminal::TerminalRuntimeRegistry::new(),
+            ratatui::layout::Rect::new(0, 0, 100, 20),
+        );
+        let moved_public = app.public_pane_id(0, bottom_right).unwrap();
+
+        let response = app.handle_pane_move_to_edge(
+            "req".into(),
+            PaneMoveToEdgeParams {
+                pane_id: Some(moved_public.clone()),
+                edge: PaneDirection::Up,
+            },
+        );
+
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        let ResponseResult::PaneMoveToEdge { move_to_edge } = success.result else {
+            panic!("expected pane move_to_edge response");
+        };
+        assert!(move_to_edge.changed);
+        assert_eq!(move_to_edge.reason, None);
+        assert_eq!(move_to_edge.pane_id, moved_public);
+        assert_eq!(move_to_edge.focused_pane_id, moved_public);
+        assert_eq!(move_to_edge.layout.panes[0].pane_id, moved_public);
+        assert_eq!(
+            move_to_edge.layout.splits[0].direction,
+            crate::api::schema::SplitDirection::Down
+        );
+        assert_eq!(
+            app.state.workspaces[0].tabs[0].layout.pane_ids(),
+            [bottom_right, root, right]
+        );
+        assert_eq!(
+            app.state.workspaces[0].focused_pane_id(),
+            Some(bottom_right)
+        );
+        let events = app.event_hub.events_after(0);
+        assert!(matches!(
+            &events.last().expect("layout event").1.data,
+            EventData::LayoutUpdated { layout } if layout.panes[0].pane_id == moved_public
+        ));
+
+        let response = app.handle_pane_move_to_edge(
+            "req".into(),
+            PaneMoveToEdgeParams {
+                pane_id: None,
+                edge: PaneDirection::Up,
+            },
+        );
+
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        let ResponseResult::PaneMoveToEdge { move_to_edge } = success.result else {
+            panic!("expected pane move_to_edge response");
+        };
+        assert!(!move_to_edge.changed);
+        assert_eq!(move_to_edge.reason, Some(PaneMoveToEdgeReason::Unchanged));
+        assert_eq!(move_to_edge.pane_id, moved_public);
+        assert_eq!(app.event_hub.events_after(0).len(), events.len());
+    }
+
+    #[test]
+    fn api_pane_move_to_edge_keeps_a_zoomed_tab_zoomed_on_the_moved_pane() {
+        let mut app = app_with_linked_worktree();
+        let root = app.state.workspaces[0].tabs[0].root_pane;
+        let right = app.state.workspaces[0].test_split(ratatui::layout::Direction::Horizontal);
+        app.state.workspaces[0].tabs[0].zoomed = true;
+        let root_public = app.public_pane_id(0, root).unwrap();
+
+        let response = app.handle_pane_move_to_edge(
+            "req".into(),
+            PaneMoveToEdgeParams {
+                pane_id: Some(root_public.clone()),
+                edge: PaneDirection::Right,
+            },
+        );
+
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        let ResponseResult::PaneMoveToEdge { move_to_edge } = success.result else {
+            panic!("expected pane move_to_edge response");
+        };
+        assert!(move_to_edge.changed);
+        assert_eq!(move_to_edge.focused_pane_id, root_public);
+        assert!(app.state.workspaces[0].tabs[0].zoomed);
+        assert_eq!(
+            app.state.workspaces[0].tabs[0].layout.pane_ids(),
+            [right, root]
+        );
+    }
+
+    #[test]
+    fn api_pane_move_to_edge_noops_alone_and_rejects_unknown_and_popup_panes() {
+        let mut app = app_with_linked_worktree();
+        let root = app.state.workspaces[0].tabs[0].root_pane;
+        let root_public = app.public_pane_id(0, root).unwrap();
+
+        let response = app.handle_pane_move_to_edge(
+            "req".into(),
+            PaneMoveToEdgeParams {
+                pane_id: Some(root_public.clone()),
+                edge: PaneDirection::Left,
+            },
+        );
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        let ResponseResult::PaneMoveToEdge { move_to_edge } = success.result else {
+            panic!("expected pane move_to_edge response");
+        };
+        assert!(!move_to_edge.changed);
+        assert_eq!(move_to_edge.reason, Some(PaneMoveToEdgeReason::Unchanged));
+        assert_eq!(move_to_edge.layout.panes.len(), 1);
+        assert!(app.event_hub.events_after(0).is_empty());
+
+        let response = app.handle_pane_move_to_edge(
+            "req".into(),
+            PaneMoveToEdgeParams {
+                pane_id: Some("missing".into()),
+                edge: PaneDirection::Left,
+            },
+        );
+        assert_eq!(metadata_error_code(&response), "pane_not_found");
+
+        // Popups are session-modal and live outside every tab layout.
+        let popup = PaneId::alloc();
+        app.state.popup_pane = Some(crate::app::state::PopupPaneState {
+            pane_id: popup,
+            terminal_id: crate::terminal::TerminalId::alloc(),
+            width: None,
+            height: None,
+            position: Default::default(),
+        });
+        let response = app.handle_pane_move_to_edge(
+            "req".into(),
+            PaneMoveToEdgeParams {
+                pane_id: Some(format!("p_{}", popup.raw())),
+                edge: PaneDirection::Left,
+            },
+        );
+        assert_eq!(metadata_error_code(&response), "pane_not_found");
     }
 
     #[test]

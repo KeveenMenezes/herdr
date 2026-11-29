@@ -188,6 +188,22 @@ pub(crate) fn keybind_help_groups(
                     binding_label(&keybinds.resize_pane_right),
                     "resize pane right",
                 ),
+                entry(
+                    binding_label(&keybinds.move_pane_left),
+                    "move pane to left edge",
+                ),
+                entry(
+                    binding_label(&keybinds.move_pane_down),
+                    "move pane to bottom edge",
+                ),
+                entry(
+                    binding_label(&keybinds.move_pane_up),
+                    "move pane to top edge",
+                ),
+                entry(
+                    binding_label(&keybinds.move_pane_right),
+                    "move pane to right edge",
+                ),
                 entry(binding_label(&keybinds.toggle_sidebar), "toggle sidebar"),
                 entry(binding_label(&keybinds.focus_pane_left), "focus pane left"),
                 entry(binding_label(&keybinds.focus_pane_down), "focus pane down"),

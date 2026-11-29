@@ -147,6 +147,8 @@ pub enum Method {
     PaneSwap(PaneSwapParams),
     #[serde(rename = "pane.move")]
     PaneMove(PaneMoveParams),
+    #[serde(rename = "pane.move_to_edge")]
+    PaneMoveToEdge(PaneMoveToEdgeParams),
     #[serde(rename = "pane.zoom")]
     PaneZoom(PaneZoomParams),
     #[serde(rename = "pane.layout")]

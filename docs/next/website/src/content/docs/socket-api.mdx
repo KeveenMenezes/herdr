@@ -74,6 +74,7 @@ herdr pane layout --current
 herdr pane neighbor --direction right --current
 herdr pane resize --direction right --amount 0.1 --current
 herdr pane swap --direction right --current
+herdr pane move-to-edge --edge left --current
 herdr pane zoom --on --current
 herdr pane split w1:p1 --direction right --ratio 0.333
 ```
@@ -103,7 +104,7 @@ Raw socket method names use dot notation:
 | Workspace | `workspace.create`, `workspace.list`, `workspace.get`, `workspace.focus`, `workspace.rename`, `workspace.move`, `workspace.move_block`, `workspace.report_metadata`, `workspace.close` |
 | Worktree | `worktree.list`, `worktree.create`, `worktree.open`, `worktree.remove` |
 | Tab | `tab.create`, `tab.list`, `tab.get`, `tab.focus`, `tab.rename`, `tab.move`, `tab.close` |
-| Pane | `pane.split`, `pane.swap`, `pane.move`, `pane.zoom`, `pane.layout`, `pane.process_info`, `pane.neighbor`, `pane.edges`, `pane.focus_direction`, `pane.resize`, `pane.list`, `pane.current`, `pane.get`, `pane.rename`, `pane.send_text`, `pane.send_keys`, `pane.send_input`, `pane.read`, `pane.report_agent`, `pane.report_agent_session`, `pane.report_metadata`, `pane.clear_agent_authority`, `pane.release_agent`, `pane.close`, `pane.wait_for_output` |
+| Pane | `pane.split`, `pane.swap`, `pane.move`, `pane.move_to_edge`, `pane.zoom`, `pane.layout`, `pane.process_info`, `pane.neighbor`, `pane.edges`, `pane.focus_direction`, `pane.resize`, `pane.list`, `pane.current`, `pane.get`, `pane.rename`, `pane.send_text`, `pane.send_keys`, `pane.send_input`, `pane.read`, `pane.report_agent`, `pane.report_agent_session`, `pane.report_metadata`, `pane.clear_agent_authority`, `pane.release_agent`, `pane.close`, `pane.wait_for_output` |
 | Popup | `popup.close` |
 | Layout | `layout.export`, `layout.apply`, `layout.set_split_ratio` |
 | Agent | `agent.list`, `agent.get`, `agent.read`, `agent.explain`, `agent.send_keys`, `agent.prompt`, `agent.wait`, `agent.rename`, `agent.focus`, `agent.start`, `agent.view.set`, `agent.view.clear` |
@@ -269,6 +270,27 @@ running processes. The response is `type: "pane_swap"` with `changed`, optional
 `layout`. Reason values are `no_neighbor`, `same_pane`, `not_found`, and
 `cross_tab`. When a tab is zoomed, swap keeps zoom active and mutates the hidden
 full-tab layout.
+
+`pane.move_to_edge` moves a pane to an edge of its own tab, like Vim's
+`ctrl-w H/J/K/L`: `left` and `right` make it a full-height column, `up` and
+`down` a full-width row. `pane_id` defaults to the focused pane.
+
+```json
+{"id":"req_edge","method":"pane.move_to_edge","params":{"pane_id":"w1:p3","edge":"left"}}
+```
+
+The other panes keep their arrangement and split ratios on the other side, and
+pane ids and running processes are preserved. The moved pane gets the share of
+one more equal column (or row): with the rest of the tab spanning two columns,
+a pane moved to `left` takes a third of the width, never less than 10%. Like
+swap, a change focuses the moved pane and its tab; a zoomed tab stays zoomed on
+the moved pane while the hidden layout changes. A pane alone in its tab, or one
+that already spans that whole edge, returns `changed: false` with
+`reason: "unchanged"`. Popup panes are outside tab layouts and fail with
+`pane_not_found`. The response is `type: "pane_move_to_edge"` with `changed`,
+optional `reason`, `pane_id`, `focused_pane_id`, and `layout`. Bind
+`keys.move_pane_left`, `keys.move_pane_down`, `keys.move_pane_up`, and
+`keys.move_pane_right` to do the same for the focused pane from the keyboard.
 
 `pane.move` moves a running pane to a different tab, a new tab, or a new
 workspace:

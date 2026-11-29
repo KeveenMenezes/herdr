@@ -583,6 +583,16 @@ fn pane_command() -> Command {
                 .arg(flag("focus"))
                 .arg(flag("no-focus")),
         )
+        .subcommand(
+            Command::new("move-to-edge")
+                .about("Move a pane to an edge of its tab")
+                .arg(
+                    option("edge", "EDGE")
+                        .value_parser(["left", "right", "up", "down"])
+                        .required(true),
+                )
+                .args(current_pane_args()),
+        )
         .subcommand(id_command("close", "pane_id", "Close a pane"))
         .subcommand(
             Command::new("send-text")
@@ -1177,6 +1187,7 @@ mod tests {
             (&["pane", "neighbor"][..], &["direction"][..]),
             (&["pane", "focus"][..], &["direction"][..]),
             (&["pane", "resize"][..], &["direction"][..]),
+            (&["pane", "move-to-edge"][..], &["edge"][..]),
             (&["pane", "report-agent"][..], &["source", "agent"][..]),
             (
                 &["pane", "report-agent-session"][..],

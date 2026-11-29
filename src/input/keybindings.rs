@@ -48,6 +48,10 @@ pub(crate) enum KeybindAction {
     SwapPaneDown,
     SwapPaneUp,
     SwapPaneRight,
+    MovePaneLeft,
+    MovePaneDown,
+    MovePaneUp,
+    MovePaneRight,
     SplitVertical,
     SplitHorizontal,
     ClosePane,
@@ -108,6 +112,10 @@ impl KeybindAction {
             "swap_pane_down" => Self::SwapPaneDown,
             "swap_pane_up" => Self::SwapPaneUp,
             "swap_pane_right" => Self::SwapPaneRight,
+            "move_pane_left" => Self::MovePaneLeft,
+            "move_pane_down" => Self::MovePaneDown,
+            "move_pane_up" => Self::MovePaneUp,
+            "move_pane_right" => Self::MovePaneRight,
             "last_pane" => Self::LastPane,
             "cycle_pane_next" => Self::CyclePaneNext,
             "cycle_pane_previous" => Self::CyclePanePrevious,
@@ -189,6 +197,10 @@ pub(crate) fn resolve_non_indexed_action(
         (&keybinds.swap_pane_down, KeybindAction::SwapPaneDown),
         (&keybinds.swap_pane_up, KeybindAction::SwapPaneUp),
         (&keybinds.swap_pane_right, KeybindAction::SwapPaneRight),
+        (&keybinds.move_pane_left, KeybindAction::MovePaneLeft),
+        (&keybinds.move_pane_down, KeybindAction::MovePaneDown),
+        (&keybinds.move_pane_up, KeybindAction::MovePaneUp),
+        (&keybinds.move_pane_right, KeybindAction::MovePaneRight),
         (&keybinds.last_pane, KeybindAction::LastPane),
         (&keybinds.cycle_pane_next, KeybindAction::CyclePaneNext),
         (
@@ -378,6 +390,39 @@ mod tests {
             ),
             Some(KeybindMatch::Action(KeybindAction::SwapPaneUp))
         ));
+    }
+
+    #[test]
+    fn move_pane_actions_are_unbound_by_default_and_configurable() {
+        let defaults = crate::config::Config::default().keybinds();
+        for bindings in [
+            &defaults.move_pane_left,
+            &defaults.move_pane_down,
+            &defaults.move_pane_up,
+            &defaults.move_pane_right,
+        ] {
+            assert!(bindings.bindings.is_empty());
+        }
+        let config: crate::config::Config = toml::from_str(
+            "[keys]\nmove_pane_left = \"prefix+alt+h\"\nmove_pane_down = \"prefix+alt+j\"\nmove_pane_up = \"prefix+alt+k\"\nmove_pane_right = \"prefix+alt+l\"",
+        )
+        .unwrap();
+        assert!(config.collect_diagnostics().is_empty());
+        let keybinds = config.keybinds();
+        for (key, action) in [
+            ('h', KeybindAction::MovePaneLeft),
+            ('j', KeybindAction::MovePaneDown),
+            ('k', KeybindAction::MovePaneUp),
+            ('l', KeybindAction::MovePaneRight),
+        ] {
+            assert!(matches!(
+                resolve_prefix_binding(
+                    &keybinds,
+                    &TerminalKey::new(KeyCode::Char(key), KeyModifiers::ALT)
+                ),
+                Some(KeybindMatch::Action(resolved)) if resolved == action
+            ));
+        }
     }
 
     #[test]

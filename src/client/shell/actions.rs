@@ -876,9 +876,10 @@ impl ClientShellState {
         action: crate::input::KeybindAction,
     ) -> Option<crate::api::schema::Method> {
         use crate::api::schema::{
-            Method, PaneDirection, PaneFocusDirectionParams, PaneResizeParams, PaneSplitParams,
-            PaneSwapParams, PaneTarget, PaneZoomMode, PaneZoomParams, SplitDirection,
-            TabCreateParams, TabMoveParams, TabTarget, WorkspaceTarget,
+            Method, PaneDirection, PaneFocusDirectionParams, PaneMoveToEdgeParams,
+            PaneResizeParams, PaneSplitParams, PaneSwapParams, PaneTarget, PaneZoomMode,
+            PaneZoomParams, SplitDirection, TabCreateParams, TabMoveParams, TabTarget,
+            WorkspaceTarget,
         };
         use crate::input::KeybindAction;
 
@@ -889,15 +890,19 @@ impl ClientShellState {
         let direction = |action| match action {
             KeybindAction::FocusPaneLeft
             | KeybindAction::SwapPaneLeft
+            | KeybindAction::MovePaneLeft
             | KeybindAction::ResizePaneLeft => Some(PaneDirection::Left),
             KeybindAction::FocusPaneDown
             | KeybindAction::SwapPaneDown
+            | KeybindAction::MovePaneDown
             | KeybindAction::ResizePaneDown => Some(PaneDirection::Down),
             KeybindAction::FocusPaneUp
             | KeybindAction::SwapPaneUp
+            | KeybindAction::MovePaneUp
             | KeybindAction::ResizePaneUp => Some(PaneDirection::Up),
             KeybindAction::FocusPaneRight
             | KeybindAction::SwapPaneRight
+            | KeybindAction::MovePaneRight
             | KeybindAction::ResizePaneRight => Some(PaneDirection::Right),
             _ => None,
         };
@@ -1057,6 +1062,13 @@ impl ClientShellState {
                 direction: Some(direction(action)?),
                 source_pane_id: None,
                 target_pane_id: None,
+            })),
+            KeybindAction::MovePaneLeft
+            | KeybindAction::MovePaneDown
+            | KeybindAction::MovePaneUp
+            | KeybindAction::MovePaneRight => Some(Method::PaneMoveToEdge(PaneMoveToEdgeParams {
+                pane_id: focused_pane,
+                edge: direction(action)?,
             })),
             KeybindAction::SplitVertical | KeybindAction::SplitHorizontal => {
                 Some(Method::PaneSplit(PaneSplitParams {

@@ -932,6 +932,44 @@ fn help_overlay_restores_released_search_scroll_and_custom_binding_behavior() {
 }
 
 #[test]
+fn move_pane_actions_request_move_to_edge_for_the_focused_pane() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+
+    for (action, edge) in [
+        (
+            crate::input::KeybindAction::MovePaneLeft,
+            crate::api::schema::PaneDirection::Left,
+        ),
+        (
+            crate::input::KeybindAction::MovePaneDown,
+            crate::api::schema::PaneDirection::Down,
+        ),
+        (
+            crate::input::KeybindAction::MovePaneUp,
+            crate::api::schema::PaneDirection::Up,
+        ),
+        (
+            crate::input::KeybindAction::MovePaneRight,
+            crate::api::schema::PaneDirection::Right,
+        ),
+    ] {
+        let outcome = state.invoke_action_on_request(action);
+        let [ClientShellAction::Endpoint { request, .. }] = &outcome.actions[..] else {
+            panic!("{action:?} should use the endpoint API");
+        };
+        assert_eq!(
+            request.method,
+            crate::api::schema::Method::PaneMoveToEdge(crate::api::schema::PaneMoveToEdgeParams {
+                pane_id: Some("pane_1".into()),
+                edge,
+            })
+        );
+    }
+}
+
+#[test]
 fn resize_mode_reuses_endpoint_resize_and_stays_active_until_done() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
     state.set_snapshot(Box::new(snapshot()));

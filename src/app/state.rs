@@ -20,6 +20,7 @@ pub(crate) struct PopupPaneState {
     pub terminal_id: crate::terminal::TerminalId,
     pub width: Option<crate::popup_size::PopupSize>,
     pub height: Option<crate::popup_size::PopupSize>,
+    pub position: crate::popup_size::PopupPosition,
 }
 
 use crate::terminal_theme::{HostAppearance, TerminalTheme};

@@ -207,6 +207,24 @@ fn client_composes_popup_terminal_content_inside_client_owned_chrome() {
 }
 
 #[test]
+fn client_places_the_popup_where_the_snapshot_says() {
+    let popup_rect = |position| {
+        let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+        let mut projection = snapshot();
+        projection.popup_position = position;
+        state.set_snapshot(Box::new(projection));
+        state.set_pane_surface(surface_with_popup());
+        state.compose(106, 20).expect("popup frame");
+        state.hits.popup.as_ref().expect("popup hit geometry").rect
+    };
+    let center = popup_rect(crate::popup_size::PopupPosition::Center);
+    let corner = popup_rect(crate::popup_size::PopupPosition::BottomRight);
+    assert_eq!((corner.width, corner.height), (center.width, center.height));
+    assert_eq!(corner.right(), 106);
+    assert!(corner.x > center.x && corner.y > center.y);
+}
+
+#[test]
 fn popup_owns_keys_text_paste_and_mouse_before_shell_controls() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
     state.set_snapshot(Box::new(snapshot()));
@@ -556,6 +574,7 @@ fn popup_command_blocks_underlying_input_until_surface_or_error() {
         description: None,
         width: None,
         height: None,
+        position: Default::default(),
     };
     let mut projection = snapshot();
     projection
@@ -609,6 +628,7 @@ fn popup_command_blocks_underlying_input_until_surface_or_error() {
         description: None,
         width: None,
         height: None,
+        position: Default::default(),
     };
     let mut invoke = ClientShellInput::default();
     state.record_binding(crate::input::KeybindMatch::Command(binding), &mut invoke);

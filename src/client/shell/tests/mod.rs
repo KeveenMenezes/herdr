@@ -9,6 +9,7 @@ mod text_editing;
 
 pub(super) fn snapshot() -> ClientShellSnapshot {
     ClientShellSnapshot {
+        popup_position: Default::default(),
         boot_id: "boot-1".into(),
         revision: 1,
         config_diagnostic: None,

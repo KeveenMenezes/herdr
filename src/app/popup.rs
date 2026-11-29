@@ -3,13 +3,14 @@ use std::path::PathBuf;
 use crate::app::{App, Mode};
 use crate::layout::PaneId;
 use crate::pane::PaneLaunchEnv;
-use crate::popup_size::{resolve_popup_geometry, PopupSize};
+use crate::popup_size::{resolve_popup_geometry, PopupPosition, PopupSize};
 use crate::terminal::{TerminalId, TerminalRuntime, TerminalState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct PopupGeometry {
     pub width: Option<PopupSize>,
     pub height: Option<PopupSize>,
+    pub position: PopupPosition,
 }
 
 impl App {
@@ -164,6 +165,7 @@ impl App {
             terminal_id,
             width: geometry.width,
             height: geometry.height,
+            position: geometry.position,
         });
         self.state.mode = Mode::Terminal;
         Ok(())
@@ -188,6 +190,7 @@ impl App {
             terminal_id: terminal_id.clone(),
             width: None,
             height: None,
+            position: Default::default(),
         });
         (pane_id, terminal_id)
     }
@@ -219,6 +222,7 @@ mod tests {
             terminal_id,
             width: None,
             height: None,
+            position: Default::default(),
         });
         app
     }

@@ -237,6 +237,7 @@ impl App {
             crate::app::popup::PopupGeometry {
                 width: binding.width,
                 height: binding.height,
+                position: binding.position,
             },
         )
     }
@@ -590,6 +591,7 @@ mod tests {
             description: Some("safe description".into()),
             width: None,
             height: None,
+            position: Default::default(),
         }
     }
 

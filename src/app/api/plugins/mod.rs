@@ -490,12 +490,12 @@ impl App {
         .to_string();
         let placement = params.placement.unwrap_or(pane.placement);
         if placement != PluginPanePlacement::Popup
-            && (params.width.is_some() || params.height.is_some())
+            && (params.width.is_some() || params.height.is_some() || params.position.is_some())
         {
             return encode_error(
                 id,
                 "invalid_params",
-                "width and height are only supported when placement is popup",
+                "width, height and position are only supported when placement is popup",
             );
         }
         if placement == PluginPanePlacement::Popup && self.state.popup_pane.is_some() {
@@ -1594,6 +1594,7 @@ platforms = ["linux", "macos"]
                 placement: Some(PluginPanePlacement::Split),
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: None,
@@ -1621,6 +1622,7 @@ platforms = ["linux", "macos"]
                 placement: Some(PluginPanePlacement::Split),
                 width: Some(crate::popup_size::PopupSize::Percent(80)),
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: Some(crate::api::schema::SplitDirection::Right),
@@ -1961,6 +1963,7 @@ command = ["sh", "-c", "printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \"$PWD\" \
                 placement: Some(PluginPanePlacement::Overlay),
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: None,
@@ -2068,6 +2071,7 @@ command = ["sh", "-c", "printf '%s\n%s\n%s\n' \"$HERDR_PLUGIN_ROOT\" \"$HERDR_PL
                 placement: Some(PluginPanePlacement::Overlay),
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: None,
@@ -2171,6 +2175,7 @@ command = ["sh", "-c", "sleep 1"]
                 placement: None,
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: None,
@@ -2254,6 +2259,7 @@ command = ["sh", "-c", "sleep 1"]
                 placement: Some(PluginPanePlacement::Zoomed),
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: Some(crate::api::schema::SplitDirection::Right),
@@ -2333,6 +2339,7 @@ command = ["sh", "-c", "sleep 1"]
                 placement: None,
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: None,
@@ -2403,6 +2410,7 @@ title = "Plugin Popup"
 placement = "popup"
 width = "80%"
 height = "40%"
+position = "bottom_right"
 command = ["sh", "-c", "printf %s ${{HERDR_PANE_ID-unset}} > '{}'; sleep 1"]
 "#,
             env_capture.display()
@@ -2418,6 +2426,7 @@ command = ["sh", "-c", "printf %s ${{HERDR_PANE_ID-unset}} > '{}'; sleep 1"]
                 placement: None,
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: None,
@@ -2447,6 +2456,7 @@ command = ["sh", "-c", "printf %s ${{HERDR_PANE_ID-unset}} > '{}'; sleep 1"]
         let (outer, inner) = crate::ui::popup_pane_rects(&app.state, app.state.view.terminal_area)
             .expect("popup rects");
         assert_eq!((outer.width, outer.height), (80, 12));
+        assert_eq!((outer.x, outer.y), (20, 18));
         assert_eq!((inner.width, inner.height), (77, 10));
         assert_eq!(app.state.workspaces[0].tabs[0].layout.pane_count(), 1);
         assert!(!app.state.workspaces[0].tabs[0].zoomed);
@@ -2615,6 +2625,7 @@ command = ["sh", "-c", "printf %s ${{HERDR_PANE_ID-unset}} > '{}'; sleep 1"]
                 placement: None,
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: None,
@@ -2682,6 +2693,7 @@ command = ["sh", "-c", "printf %s ${{HERDR_PANE_ID-unset}} > '{}'; sleep 1"]
                 placement: Some(PluginPanePlacement::Overlay),
                 width: None,
                 height: None,
+                position: None,
                 workspace_id: None,
                 target_pane_id: None,
                 direction: None,

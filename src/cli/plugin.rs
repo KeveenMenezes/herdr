@@ -810,6 +810,7 @@ fn plugin_pane_open(args: &[String]) -> std::io::Result<i32> {
         placement,
         width,
         height,
+        position: None,
         workspace_id,
         target_pane_id,
         direction,

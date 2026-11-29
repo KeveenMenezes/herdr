@@ -916,6 +916,9 @@ where
 pub struct ClientShellSnapshot {
     /// Changes whenever the endpoint process restarts.
     pub boot_id: String,
+    /// Where the open popup sits in the pane area. Older snapshots omit it and mean center.
+    #[serde(default)]
+    pub popup_position: crate::popup_size::PopupPosition,
     /// Monotonic replacement revision within one endpoint boot.
     pub revision: u64,
     /// Endpoint startup/reload config warning, filtered for client-owned keybindings.
@@ -2786,6 +2789,7 @@ mod tests {
     #[test]
     fn client_shell_snapshot_roundtrip() {
         let msg = ServerMessage::ClientShellSnapshot(Box::new(ClientShellSnapshot {
+            popup_position: Default::default(),
             boot_id: "boot-1".into(),
             revision: 1,
             config_diagnostic: Some("endpoint config warning".into()),

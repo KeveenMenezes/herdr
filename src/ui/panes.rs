@@ -523,7 +523,7 @@ pub(super) fn render_panes(
 
 pub(crate) fn popup_pane_rects(app: &AppState, area: Rect) -> Option<(Rect, Rect)> {
     let popup = app.popup_pane.as_ref()?;
-    resolve_popup_geometry(popup.width, popup.height, area)
+    crate::popup_size::resolve_popup_geometry_at(popup.width, popup.height, popup.position, area)
         .map(|geometry| (geometry.outer, geometry.inner))
 }
 

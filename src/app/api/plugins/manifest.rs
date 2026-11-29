@@ -3,7 +3,7 @@ use crate::api::schema::{
     PluginManifestLinkHandler, PluginManifestPane, PluginManifestStartup, PluginPanePlacement,
     PluginPlatform, PluginSourceInfo, PluginSourceKind,
 };
-use crate::popup_size::PopupSize;
+use crate::popup_size::{PopupPosition, PopupSize};
 
 const PLUGIN_ID_MAX_CHARS: usize = 120;
 const PLUGIN_ACTION_ID_MAX_CHARS: usize = 120;
@@ -82,6 +82,8 @@ struct RawPluginManifestPane {
     width: Option<PopupSize>,
     #[serde(default)]
     height: Option<PopupSize>,
+    #[serde(default)]
+    position: Option<PopupPosition>,
     command: Vec<String>,
 }
 
@@ -430,11 +432,12 @@ fn normalize_manifest_pane(
     let platforms = normalize_platforms(pane.platforms)?;
     let command = normalize_command(pane.command)?;
     if pane.placement != PluginPanePlacement::Popup
-        && (pane.width.is_some() || pane.height.is_some())
+        && (pane.width.is_some() || pane.height.is_some() || pane.position.is_some())
     {
         return Err((
             "invalid_plugin_pane_size",
-            "pane width and height are only supported when placement is popup".to_string(),
+            "pane width, height and position are only supported when placement is popup"
+                .to_string(),
         ));
     }
     Ok(PluginManifestPane {
@@ -445,6 +448,7 @@ fn normalize_manifest_pane(
         placement: pane.placement,
         width: pane.width,
         height: pane.height,
+        position: pane.position,
         command,
     })
 }

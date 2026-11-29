@@ -24,11 +24,16 @@ impl App {
             };
         let width = params.width.or(pane.width);
         let height = params.height.or(pane.height);
+        let position = params.position.or(pane.position).unwrap_or_default();
         if let Err(err) = self.spawn_popup_argv_command(
             &pane.command,
             Some(cwd),
             extra_env,
-            crate::app::popup::PopupGeometry { width, height },
+            crate::app::popup::PopupGeometry {
+                width,
+                height,
+                position,
+            },
         ) {
             return encode_error(id, "plugin_pane_open_failed", err.to_string());
         }

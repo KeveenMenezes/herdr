@@ -3691,6 +3691,16 @@
             "plugin_id": {
               "type": "string"
             },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/schemas/request/$defs/PopupPosition"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "target_pane_id": {
               "type": [
                 "string",
@@ -3811,6 +3821,17 @@
             "plugin_id"
           ],
           "type": "object"
+        },
+        "PopupPosition": {
+          "description": "Where a popup sits inside the pane area. Default: center.",
+          "enum": [
+            "center",
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right"
+          ],
+          "type": "string"
         },
         "PopupSize": {
           "oneOf": [
@@ -9022,6 +9043,16 @@
                 "null"
               ]
             },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/schemas/success_response/$defs/PopupPosition"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "title": {
               "type": "string"
             },
@@ -9160,6 +9191,17 @@
           "enum": [
             "local",
             "github"
+          ],
+          "type": "string"
+        },
+        "PopupPosition": {
+          "description": "Where a popup sits inside the pane area. Default: center.",
+          "enum": [
+            "center",
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right"
           ],
           "type": "string"
         },

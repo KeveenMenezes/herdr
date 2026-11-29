@@ -562,9 +562,17 @@ impl ClientShellState {
         if let Some(popup) = surface.popup.as_deref() {
             let width = popup.width.map(client_popup_size);
             let height = popup.height.map(client_popup_size);
-            if let Some(geometry) =
-                crate::popup_size::resolve_popup_geometry(width, height, layout.pane_surface)
-            {
+            let position = self
+                .snapshot
+                .as_deref()
+                .map(|snapshot| snapshot.popup_position)
+                .unwrap_or_default();
+            if let Some(geometry) = crate::popup_size::resolve_popup_geometry_at(
+                width,
+                height,
+                position,
+                layout.pane_surface,
+            ) {
                 occlusion.start_popup(geometry.outer);
                 let mut composed = frame.to_ratatui_buffer()?;
                 let block = ratatui::widgets::Block::default()

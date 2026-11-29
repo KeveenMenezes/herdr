@@ -241,6 +241,12 @@ pub(super) fn snapshot_with_completions(
 
     let shell = protocol::ClientShellSnapshot {
         boot_id: boot_id.to_owned(),
+        popup_position: app
+            .state
+            .popup_pane
+            .as_ref()
+            .map(|popup| popup.position)
+            .unwrap_or_default(),
         revision,
         config_diagnostic: config_diagnostic.map(str::to_owned),
         product_announcement,

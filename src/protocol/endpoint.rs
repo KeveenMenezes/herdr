@@ -228,6 +228,7 @@ mod tests {
 
     fn snapshot() -> ClientShellSnapshot {
         ClientShellSnapshot {
+            popup_position: Default::default(),
             boot_id: "boot".into(),
             revision: 1,
             config_diagnostic: None,
@@ -292,6 +293,10 @@ mod tests {
         )))
         .unwrap();
         assert_eq!(snapshot.boot_id, "boot-v1");
+        assert_eq!(
+            snapshot.popup_position,
+            crate::popup_size::PopupPosition::Center
+        );
         assert_eq!(
             snapshot.workspaces[0].agent_status,
             crate::api::schema::AgentStatus::Unknown

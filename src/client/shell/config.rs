@@ -271,6 +271,7 @@ impl ClientShellConfig {
                             description: command.description.clone(),
                             width: None,
                             height: None,
+                            position: None,
                         })
                     })
                     .collect();
@@ -298,6 +299,7 @@ impl ClientShellConfig {
                         description: command.description.clone(),
                         width: None,
                         height: None,
+                        position: Default::default(),
                     });
             }
         }

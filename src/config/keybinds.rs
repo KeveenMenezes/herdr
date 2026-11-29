@@ -6,7 +6,7 @@ use tracing::warn;
 
 use super::Config;
 use crate::input::TerminalKey;
-use crate::popup_size::PopupSize;
+use crate::popup_size::{PopupPosition, PopupSize};
 
 pub type KeyCombo = (KeyCode, KeyModifiers);
 
@@ -134,6 +134,9 @@ pub struct CommandKeybindConfig {
     pub width: Option<PopupSize>,
     /// Optional popup height as cells or a percentage string when type = "popup".
     pub height: Option<PopupSize>,
+    /// Optional popup position when type = "popup": center, top_left, top_right, bottom_left
+    /// or bottom_right. Default: center.
+    pub position: Option<PopupPosition>,
 }
 
 impl Default for CommandKeybindConfig {
@@ -145,6 +148,7 @@ impl Default for CommandKeybindConfig {
             description: None,
             width: None,
             height: None,
+            position: None,
         }
     }
 }
@@ -334,6 +338,7 @@ pub struct CustomCommandKeybind {
     pub description: Option<String>,
     pub width: Option<PopupSize>,
     pub height: Option<PopupSize>,
+    pub position: PopupPosition,
 }
 
 /// Parsed keybinds for Herdr actions.
@@ -832,17 +837,21 @@ fn append_custom_command_bindings(
             CommandKeybindType::Popup => CustomCommandAction::Popup,
             CommandKeybindType::PluginAction => CustomCommandAction::PluginAction,
         };
-        let (width, height) = if action == CustomCommandAction::Popup {
-            (command.width, command.height)
+        let (width, height, position) = if action == CustomCommandAction::Popup {
+            (
+                command.width,
+                command.height,
+                command.position.unwrap_or_default(),
+            )
         } else {
-            if command.width.is_some() || command.height.is_some() {
+            if command.width.is_some() || command.height.is_some() || command.position.is_some() {
                 let diag = format!(
-                    "popup size on non-popup custom command: keys.command[{index}]; ignoring width and height"
+                    "popup size on non-popup custom command: keys.command[{index}]; ignoring width, height and position"
                 );
                 warn!(message = %diag, "config diagnostic");
                 diagnostics.push(diag);
             }
-            (None, None)
+            (None, None, PopupPosition::Center)
         };
         let label = bindings.label().unwrap_or_else(|| "unset".to_string());
         keybinds.custom_commands.push(CustomCommandKeybind {
@@ -853,6 +862,7 @@ fn append_custom_command_bindings(
             description: command.description.clone(),
             width,
             height,
+            position,
         });
     }
 }
@@ -2551,6 +2561,25 @@ height = "80%"
         assert_eq!(
             keybinds.custom_commands[0].height,
             Some(PopupSize::Percent(80))
+        );
+        assert_eq!(keybinds.custom_commands[0].position, PopupPosition::Center);
+    }
+
+    #[test]
+    fn custom_popup_command_parses_position() {
+        let config: Config = toml::from_str(
+            r#"
+[[keys.command]]
+key = "prefix+g"
+command = "lazygit"
+type = "popup"
+position = "bottom_right"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config.keybinds().custom_commands[0].position,
+            PopupPosition::BottomRight
         );
     }
 

@@ -325,6 +325,10 @@ height = 20
 command = ["sh", "picker.sh"]
 ```
 
+Popup entrypoints also accept `position`: `center` (default), `top_left`,
+`top_right`, `bottom_left` or `bottom_right`. `plugin.pane.open` takes the same
+`position` to override it for one popup.
+
 Split, tab, zoomed, and overlay plugin panes are normal Herdr panes after they
 open. Plugins can call standard pane APIs such as `pane.move`, `pane.swap`,
 `pane.resize`, and `pane.zoom` through the socket or CLI; Herdr keeps plugin

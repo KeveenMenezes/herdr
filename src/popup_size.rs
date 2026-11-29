@@ -41,6 +41,20 @@ impl PopupSize {
     }
 }
 
+/// Where a popup sits inside the pane area. Default: center.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PopupPosition {
+    #[default]
+    Center,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PopupResolvedGeometry {
     pub outer: Rect,
@@ -50,6 +64,15 @@ pub(crate) struct PopupResolvedGeometry {
 pub(crate) fn resolve_popup_geometry(
     width: Option<PopupSize>,
     height: Option<PopupSize>,
+    area: Rect,
+) -> Option<PopupResolvedGeometry> {
+    resolve_popup_geometry_at(width, height, PopupPosition::Center, area)
+}
+
+pub(crate) fn resolve_popup_geometry_at(
+    width: Option<PopupSize>,
+    height: Option<PopupSize>,
+    position: PopupPosition,
     area: Rect,
 ) -> Option<PopupResolvedGeometry> {
     let default_width = area.width.saturating_div(2).max(6);
@@ -68,8 +91,17 @@ pub(crate) fn resolve_popup_geometry(
         return None;
     }
 
-    let outer_x = area.x + (area.width.saturating_sub(outer_width)) / 2;
-    let outer_y = area.y + (area.height.saturating_sub(outer_height)) / 2;
+    let free_x = area.width.saturating_sub(outer_width);
+    let free_y = area.height.saturating_sub(outer_height);
+    let (offset_x, offset_y) = match position {
+        PopupPosition::Center => (free_x / 2, free_y / 2),
+        PopupPosition::TopLeft => (0, 0),
+        PopupPosition::TopRight => (free_x, 0),
+        PopupPosition::BottomLeft => (0, free_y),
+        PopupPosition::BottomRight => (free_x, free_y),
+    };
+    let outer_x = area.x + offset_x;
+    let outer_y = area.y + offset_y;
     let pane_inner_width = outer_width.saturating_sub(2);
     let pane_inner_height = outer_height.saturating_sub(2);
     let terminal_cols = if pane_inner_width <= 4 {
@@ -218,6 +250,30 @@ mod tests {
         .unwrap();
         assert_eq!(resolved.outer, ratatui::layout::Rect::new(10, 9, 80, 12));
         assert_eq!(resolved.inner, ratatui::layout::Rect::new(11, 10, 77, 10));
+    }
+
+    #[test]
+    fn positions_anchor_the_popup_to_a_corner_of_the_area() {
+        let area = ratatui::layout::Rect::new(4, 2, 100, 30);
+        let outer = |position| {
+            super::resolve_popup_geometry_at(
+                Some(PopupSize::Cells(40)),
+                Some(PopupSize::Cells(10)),
+                position,
+                area,
+            )
+            .unwrap()
+            .outer
+        };
+        let rect = ratatui::layout::Rect::new;
+        assert_eq!(outer(super::PopupPosition::Center), rect(34, 12, 40, 10));
+        assert_eq!(outer(super::PopupPosition::TopLeft), rect(4, 2, 40, 10));
+        assert_eq!(outer(super::PopupPosition::TopRight), rect(64, 2, 40, 10));
+        assert_eq!(outer(super::PopupPosition::BottomLeft), rect(4, 22, 40, 10));
+        assert_eq!(
+            outer(super::PopupPosition::BottomRight),
+            rect(64, 22, 40, 10)
+        );
     }
 
     #[test]

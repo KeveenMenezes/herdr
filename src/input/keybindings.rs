@@ -72,6 +72,64 @@ pub(crate) enum KeybindAction {
     OpenNavigator,
 }
 
+impl KeybindAction {
+    /// Resolves an action by its `[keys]` name. Numbered actions need an index and have none.
+    pub(crate) fn from_config_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "help" => Self::Help,
+            "settings" => Self::Settings,
+            "workspace_picker" => Self::WorkspacePicker,
+            "new_workspace" => Self::NewWorkspace,
+            "new_worktree" => Self::NewWorktree,
+            "open_worktree" => Self::OpenWorktree,
+            "remove_worktree" => Self::RemoveWorktree,
+            "rename_workspace" => Self::RenameWorkspace,
+            "close_workspace" => Self::CloseWorkspace,
+            "previous_workspace" => Self::PreviousWorkspace,
+            "next_workspace" => Self::NextWorkspace,
+            "previous_agent" => Self::PreviousAgent,
+            "next_agent" => Self::NextAgent,
+            "new_tab" => Self::NewTab,
+            "rename_tab" => Self::RenameTab,
+            "previous_tab" => Self::PreviousTab,
+            "next_tab" => Self::NextTab,
+            "move_tab_previous" => Self::MoveTabPrevious,
+            "move_tab_next" => Self::MoveTabNext,
+            "close_tab" => Self::CloseTab,
+            "rename_pane" => Self::RenamePane,
+            "edit_scrollback" => Self::EditScrollback,
+            "clear_pane" => Self::ClearPane,
+            "copy_mode" => Self::CopyMode,
+            "focus_pane_left" => Self::FocusPaneLeft,
+            "focus_pane_down" => Self::FocusPaneDown,
+            "focus_pane_up" => Self::FocusPaneUp,
+            "focus_pane_right" => Self::FocusPaneRight,
+            "swap_pane_left" => Self::SwapPaneLeft,
+            "swap_pane_down" => Self::SwapPaneDown,
+            "swap_pane_up" => Self::SwapPaneUp,
+            "swap_pane_right" => Self::SwapPaneRight,
+            "last_pane" => Self::LastPane,
+            "cycle_pane_next" => Self::CyclePaneNext,
+            "cycle_pane_previous" => Self::CyclePanePrevious,
+            "split_vertical" => Self::SplitVertical,
+            "split_horizontal" => Self::SplitHorizontal,
+            "close_pane" => Self::ClosePane,
+            "zoom" => Self::Zoom,
+            "resize_mode" => Self::EnterResizeMode,
+            "resize_pane_left" => Self::ResizePaneLeft,
+            "resize_pane_down" => Self::ResizePaneDown,
+            "resize_pane_up" => Self::ResizePaneUp,
+            "resize_pane_right" => Self::ResizePaneRight,
+            "toggle_sidebar" => Self::ToggleSidebar,
+            "reload_config" => Self::ReloadConfig,
+            "open_notification_target" => Self::OpenNotificationTarget,
+            "detach" => Self::Detach,
+            "goto" => Self::OpenNavigator,
+            _ => return None,
+        })
+    }
+}
+
 pub(crate) fn resolve_direct_binding(
     keybinds: &Keybinds,
     key: &TerminalKey,
@@ -259,6 +317,34 @@ mod tests {
     use crossterm::event::{KeyCode, KeyModifiers};
 
     use super::*;
+
+    #[test]
+    fn every_unnumbered_keys_action_resolves_by_its_config_name() {
+        let keys = serde_json::to_value(crate::config::KeysConfig::default()).unwrap();
+        let not_actions = [
+            "prefix",
+            "remote_image_paste",
+            "indexed",
+            "command",
+            "switch_workspace",
+            "switch_tab",
+            "focus_agent",
+        ];
+        for name in keys.as_object().unwrap().keys() {
+            if not_actions.contains(&name.as_str()) || name.starts_with("navigate_") {
+                continue;
+            }
+            assert!(
+                KeybindAction::from_config_name(name).is_some(),
+                "[keys] {name} has no action name"
+            );
+        }
+        assert_eq!(
+            KeybindAction::from_config_name("goto"),
+            Some(KeybindAction::OpenNavigator)
+        );
+        assert_eq!(KeybindAction::from_config_name("switch_tab"), None);
+    }
 
     #[test]
     fn clear_pane_is_unbound_by_default_and_configurable() {

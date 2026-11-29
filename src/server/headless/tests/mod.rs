@@ -7632,6 +7632,104 @@ fn notification_show_api_preserves_colon_in_forwarded_title() {
 }
 
 #[test]
+fn client_action_invoke_api_forwards_the_action_to_the_foreground_client() {
+    let mut server = test_headless_server();
+    let (client_tx, client_control_rx, _client_rx) = test_client_writer();
+    server.clients.insert(
+        1,
+        ClientConnection::new(
+            (80, 24),
+            crate::kitty_graphics::HostCellSize::default(),
+            1,
+            RenderEncoding::SemanticFrame,
+            Some(client_tx),
+        ),
+    );
+    server.foreground_client_id = Some(1);
+
+    let (respond_to, response_rx) = std::sync::mpsc::channel();
+    server.handle_api_request_with_shutdown_check(api::ApiRequestMessage {
+        request: api::schema::Request {
+            id: "action".into(),
+            method: api::schema::Method::ClientActionInvoke(
+                api::schema::ClientActionInvokeParams {
+                    action: "copy_mode".into(),
+                },
+            ),
+        },
+        respond_to,
+        response_write_complete: None,
+    });
+
+    let response = response_rx
+        .recv_timeout(Duration::from_millis(100))
+        .unwrap();
+    let parsed: api::schema::SuccessResponse = serde_json::from_str(&response).unwrap();
+    assert_eq!(parsed.result, api::schema::ResponseResult::Ok {});
+    match read_server_message(
+        client_control_rx
+            .recv_timeout(Duration::from_millis(100))
+            .expect("client action control"),
+    ) {
+        ServerMessage::EndpointControl { kind, data } => {
+            assert_eq!(kind, protocol::endpoint::CLIENT_ACTION_KIND);
+            assert_eq!(data, "copy_mode");
+        }
+        other => panic!("expected client action control, got {other:?}"),
+    }
+}
+
+#[test]
+fn client_action_invoke_api_rejects_unknown_actions() {
+    let mut server = test_headless_server();
+    let (respond_to, response_rx) = std::sync::mpsc::channel();
+    server.handle_api_request_with_shutdown_check(api::ApiRequestMessage {
+        request: api::schema::Request {
+            id: "action".into(),
+            method: api::schema::Method::ClientActionInvoke(
+                api::schema::ClientActionInvokeParams {
+                    action: "switch_tab".into(),
+                },
+            ),
+        },
+        respond_to,
+        response_write_complete: None,
+    });
+
+    let response = response_rx
+        .recv_timeout(Duration::from_millis(100))
+        .unwrap();
+    let parsed: api::schema::ErrorResponse = serde_json::from_str(&response).unwrap();
+    assert_eq!(parsed.error.code, "invalid_params");
+}
+
+#[test]
+fn client_action_invoke_api_reports_no_foreground_client() {
+    let mut server = test_headless_server();
+    server.foreground_client_id = None;
+
+    let (respond_to, response_rx) = std::sync::mpsc::channel();
+    server.handle_api_request_with_shutdown_check(api::ApiRequestMessage {
+        request: api::schema::Request {
+            id: "action".into(),
+            method: api::schema::Method::ClientActionInvoke(
+                api::schema::ClientActionInvokeParams {
+                    action: "copy_mode".into(),
+                },
+            ),
+        },
+        respond_to,
+        response_write_complete: None,
+    });
+
+    let response = response_rx
+        .recv_timeout(Duration::from_millis(100))
+        .unwrap();
+    let parsed: api::schema::ErrorResponse = serde_json::from_str(&response).unwrap();
+    assert_eq!(parsed.error.code, "no_foreground_client");
+}
+
+#[test]
 fn notification_show_api_validates_empty_title_before_disabled_delivery() {
     let mut server = test_headless_server();
     server.app.state.toast_config.delivery = crate::config::ToastDelivery::Off;

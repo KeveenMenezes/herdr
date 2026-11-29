@@ -1695,6 +1695,19 @@
           ],
           "type": "object"
         },
+        "ClientActionInvokeParams": {
+          "description": "Runs a built-in keybinding action on the foreground client, as if its key was pressed.",
+          "properties": {
+            "action": {
+              "description": "Action name as written under `[keys]`, such as `copy_mode`, `detach` or `settings`.\nNumbered actions (`switch_workspace`, `switch_tab`, `focus_agent`) are not accepted.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
         "ClientShellSurfaceSetParams": {
           "description": "Updates whether the requesting client shell receives and controls pane presentation.",
           "properties": {
@@ -4881,6 +4894,22 @@
             },
             "params": {
               "$ref": "#/schemas/request/$defs/EmptyParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "client.action.invoke",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ClientActionInvokeParams"
             }
           },
           "required": [

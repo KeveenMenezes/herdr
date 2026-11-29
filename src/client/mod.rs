@@ -2113,6 +2113,37 @@ async fn run_client_loop(
                                 }
                                 continue;
                             }
+                            Ok(endpoint::EndpointControlMessage::InvokeAction(action)) => {
+                                let (outcome, frame) = match state.shell.as_mut() {
+                                    Some(shell) if shell.endpoint_is_active(&endpoint_id) => {
+                                        let outcome = shell.invoke_action_on_request(action);
+                                        let frame = outcome
+                                            .repaint
+                                            .then(|| {
+                                                shell.compose(
+                                                    state.reported_size.0,
+                                                    state.reported_size.1,
+                                                )
+                                            })
+                                            .flatten();
+                                        (outcome, frame)
+                                    }
+                                    _ => continue,
+                                };
+                                if finish_client_shell_input(
+                                    &mut state,
+                                    outcome,
+                                    frame,
+                                    &mut write_stream,
+                                    &mut pending_activation,
+                                    &mut endpoint_commands,
+                                    &mut prefix_input_source,
+                                    &mut scheduled_activation,
+                                )? {
+                                    return Ok(());
+                                }
+                                continue;
+                            }
                             Ok(endpoint::EndpointControlMessage::Ignored) => {
                                 debug!(%kind, "ignoring unknown endpoint control message");
                                 continue;

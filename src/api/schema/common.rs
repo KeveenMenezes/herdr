@@ -61,6 +61,14 @@ pub struct ClientWindowTitleSetParams {
     pub title: String,
 }
 
+/// Runs a built-in keybinding action on the foreground client, as if its key was pressed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ClientActionInvokeParams {
+    /// Action name as written under `[keys]`, such as `copy_mode`, `detach` or `settings`.
+    /// Numbered actions (`switch_workspace`, `switch_tab`, `focus_agent`) are not accepted.
+    pub action: String,
+}
+
 /// Updates whether the requesting client shell receives and controls pane presentation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ClientShellSurfaceSetParams {

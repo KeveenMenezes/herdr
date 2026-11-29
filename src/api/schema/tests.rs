@@ -373,6 +373,21 @@ fn client_window_title_requests_round_trip() {
 }
 
 #[test]
+fn client_action_invoke_request_round_trips() {
+    let request = Request {
+        id: "req_action".into(),
+        method: Method::ClientActionInvoke(ClientActionInvokeParams {
+            action: "copy_mode".into(),
+        }),
+    };
+    let json = serde_json::to_value(&request).unwrap();
+    assert_eq!(json["method"], "client.action.invoke");
+    assert_eq!(json["params"]["action"], "copy_mode");
+    let restored: Request = serde_json::from_value(json).unwrap();
+    assert_eq!(restored, request);
+}
+
+#[test]
 fn agent_view_requests_round_trip() {
     let set_json = serde_json::json!({
         "id": "view-set",

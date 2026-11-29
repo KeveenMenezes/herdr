@@ -1058,6 +1058,13 @@ impl App {
                     },
                 );
             }
+            Method::ClientActionInvoke(_) => {
+                return responses::encode_error(
+                    request.id,
+                    "no_foreground_client",
+                    "no foreground client is attached",
+                );
+            }
             Method::SessionSnapshot(_) => return self.handle_session_snapshot(request.id),
             Method::WorkspaceList(_) => return self.handle_workspace_list(request.id),
             Method::WorkspaceGet(target) => return self.handle_workspace_get(request.id, target),
@@ -1825,6 +1832,29 @@ mod tests {
         let clear: serde_json::Value = serde_json::from_str(&clear).unwrap();
         assert_eq!(clear["result"]["type"], "client_window_title");
         assert_eq!(clear["result"]["reason"], "no_foreground_client");
+    }
+
+    #[test]
+    fn client_action_invoke_api_reports_no_foreground_client_in_app_mode() {
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(
+            &crate::config::Config::default(),
+            crate::app::AppPolicy::TEST,
+            None,
+            api_rx,
+            crate::api::EventHub::default(),
+        );
+
+        let response = app.handle_api_request(crate::api::schema::Request {
+            id: "action".into(),
+            method: crate::api::schema::Method::ClientActionInvoke(
+                crate::api::schema::ClientActionInvokeParams {
+                    action: "copy_mode".into(),
+                },
+            ),
+        });
+        let response: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(response["error"]["code"], "no_foreground_client");
     }
 
     #[cfg(unix)]

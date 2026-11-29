@@ -1,6 +1,19 @@
 use super::*;
 
 impl ClientShellState {
+    /// Runs a keybinding action the endpoint asked for (`client.action.invoke`), as if its key
+    /// was pressed. Ignored while another mode or an overlay owns input.
+    pub(crate) fn invoke_action_on_request(
+        &mut self,
+        action: crate::input::KeybindAction,
+    ) -> ClientShellInput {
+        let mut outcome = ClientShellInput::default();
+        if self.mode == ClientShellMode::Terminal && self.overlay.is_none() {
+            self.record_binding(crate::input::KeybindMatch::Action(action), &mut outcome);
+        }
+        outcome
+    }
+
     pub(super) fn record_binding(
         &mut self,
         binding: crate::input::KeybindMatch,

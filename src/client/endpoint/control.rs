@@ -11,6 +11,7 @@ pub(crate) enum EndpointControlMessage {
     AgentViewProjection(DecodedAgentViewProjection),
     AgentCompletions(crate::protocol::endpoint::EndpointAgentCompletions),
     Snapshot(Box<crate::protocol::ClientShellSnapshot>),
+    InvokeAction(crate::input::KeybindAction),
     Ignored,
 }
 
@@ -20,6 +21,11 @@ pub(crate) fn decode_endpoint_control(
 ) -> Result<EndpointControlMessage, String> {
     if kind == crate::protocol::endpoint::HEALTH_PONG_KIND {
         return Ok(EndpointControlMessage::HealthPong);
+    }
+    if kind == crate::protocol::endpoint::CLIENT_ACTION_KIND {
+        return Ok(crate::input::KeybindAction::from_config_name(data)
+            .map(EndpointControlMessage::InvokeAction)
+            .unwrap_or(EndpointControlMessage::Ignored));
     }
     if kind == crate::protocol::endpoint::AGENT_COMPLETIONS_KIND {
         return Ok(serde_json::from_str(data)
@@ -74,6 +80,19 @@ pub(crate) fn protocol_failure_is_fatal(endpoint_id: &ClientEndpointId) -> bool 
 mod tests {
     use super::*;
     use crate::client::endpoint::ProfileId;
+
+    #[test]
+    fn client_action_control_decodes_known_actions_only() {
+        let kind = crate::protocol::endpoint::CLIENT_ACTION_KIND;
+        assert!(matches!(
+            decode_endpoint_control(kind, "copy_mode").unwrap(),
+            EndpointControlMessage::InvokeAction(crate::input::KeybindAction::CopyMode)
+        ));
+        assert!(matches!(
+            decode_endpoint_control(kind, "future_action").unwrap(),
+            EndpointControlMessage::Ignored
+        ));
+    }
 
     #[test]
     fn unknown_optional_controls_are_ignored() {

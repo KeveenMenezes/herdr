@@ -2067,6 +2067,42 @@ fn queued_copy_keys_preserve_prefix_order() {
 }
 
 #[test]
+fn requested_copy_mode_action_runs_only_from_terminal_input() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    let mut pane_surface = surface();
+    pane_surface.panes[0].scroll = Some(crate::protocol::PaneSurfaceScrollMetrics {
+        offset_from_bottom: 0,
+        max_offset_from_bottom: 10,
+        viewport_rows: 2,
+    });
+    state.set_pane_surface(pane_surface);
+    state.compose(106, 20).expect("composed frame");
+
+    state.overlay = Some(ClientShellOverlay::Help(ClientHelpOverlay {
+        query: TextEditor::default(),
+        search_focused: true,
+        scroll: 0,
+    }));
+    assert!(
+        !state
+            .invoke_action_on_request(crate::input::KeybindAction::CopyMode)
+            .repaint
+    );
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(state.copy_mode.is_none());
+
+    state.overlay = None;
+    assert!(
+        state
+            .invoke_action_on_request(crate::input::KeybindAction::CopyMode)
+            .repaint
+    );
+    assert_eq!(state.mode, ClientShellMode::Copy);
+    assert!(state.copy_mode.is_some());
+}
+
+#[test]
 fn reentering_copy_mode_on_the_same_pane_is_a_no_op() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
     state.set_snapshot(Box::new(snapshot()));

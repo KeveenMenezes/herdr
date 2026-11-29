@@ -1555,6 +1555,40 @@ impl HeadlessServer {
         .unwrap_or_else(|_| "{}".to_string())
     }
 
+    /// Keybinding actions such as copy mode, help or detach act on client state,
+    /// so the server only validates the name and forwards it to the foreground client.
+    fn handle_client_action_invoke_api(&mut self, id: String, action: &str) -> String {
+        let error = |code: &str, message: String| {
+            serde_json::to_string(&api::schema::ErrorResponse {
+                id: id.clone(),
+                error: api::schema::ErrorBody {
+                    code: code.into(),
+                    message,
+                },
+            })
+        };
+        let response = if crate::input::KeybindAction::from_config_name(action).is_none() {
+            error(
+                "invalid_params",
+                format!("unknown client action `{action}`"),
+            )
+        } else if self.send_to_foreground_client(ServerMessage::EndpointControl {
+            kind: crate::protocol::endpoint::CLIENT_ACTION_KIND.into(),
+            data: action.into(),
+        }) {
+            serde_json::to_string(&api::schema::SuccessResponse {
+                id: id.clone(),
+                result: api::schema::ResponseResult::Ok {},
+            })
+        } else {
+            error(
+                "no_foreground_client",
+                "no foreground client is attached".into(),
+            )
+        };
+        response.unwrap_or_else(|_| "{}".to_string())
+    }
+
     fn drain_client_config_reload_request(&mut self) {
         if !self.app.state.request_client_config_reload {
             return;
@@ -2971,6 +3005,12 @@ impl HeadlessServer {
             }
             api::schema::Method::ClientWindowTitleClear(_) => {
                 let response = self.handle_client_window_title_api(msg.request.id.clone(), None);
+                let _ = msg.respond_to.send(response);
+                return true;
+            }
+            api::schema::Method::ClientActionInvoke(params) => {
+                let response =
+                    self.handle_client_action_invoke_api(msg.request.id.clone(), &params.action);
                 let _ = msg.respond_to.send(response);
                 return true;
             }

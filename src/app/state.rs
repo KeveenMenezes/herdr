@@ -787,6 +787,13 @@ pub enum TabBarStatusSegment {
     Text(Option<String>),
 }
 
+/// Metadata tokens and per-source sequences reported for one workspace group.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct GroupMetadata {
+    pub(crate) tokens: crate::metadata_tokens::MetadataTokens,
+    pub(crate) sequences: std::collections::HashMap<String, u64>,
+}
+
 pub struct AppState {
     pub terminals:
         std::collections::HashMap<crate::terminal::TerminalId, crate::terminal::TerminalState>,
@@ -828,6 +835,9 @@ pub struct AppState {
     /// Transient session-wide projection override for the built-in Agents view.
     pub agent_view_override: Option<crate::api::schema::AgentViewSetParams>,
     pub sidebar_agents: crate::config::AgentsSidebarConfig,
+    /// Display-only metadata reported per workspace group name. Kept even when
+    /// the group has no member yet, so a reporter can publish before creating.
+    pub(crate) group_metadata: std::collections::BTreeMap<String, GroupMetadata>,
     pub sidebar_spaces: crate::config::SpacesSidebarConfig,
     pub next_agent_state_change_seq: u64,
     pub confirm_close: bool,
@@ -1071,6 +1081,7 @@ impl AppState {
             agent_panel_sort: AgentPanelSort::Spaces,
             agent_view_override: None,
             sidebar_agents: crate::config::AgentsSidebarConfig::default(),
+            group_metadata: std::collections::BTreeMap::new(),
             sidebar_spaces: crate::config::SpacesSidebarConfig::default(),
             next_agent_state_change_seq: 0,
             confirm_close: true,

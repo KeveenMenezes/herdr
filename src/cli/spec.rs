@@ -38,6 +38,7 @@ pub(super) fn command() -> Command {
         .subcommand(server_command())
         .subcommand(api_command())
         .subcommand(workspace_command())
+        .subcommand(group_command())
         .subcommand(worktree_command())
         .subcommand(tab_command())
         .subcommand(notification_command())
@@ -204,6 +205,7 @@ fn workspace_command() -> Command {
                 .about("Create a workspace")
                 .arg(path_option("cwd", "PATH"))
                 .arg(option("label", "TEXT"))
+                .arg(option("group", "NAME").help("Put the workspace in a named group"))
                 .arg(env_option())
                 .arg(flag("focus"))
                 .arg(flag("no-focus")),
@@ -226,7 +228,34 @@ fn workspace_command() -> Command {
                 .arg(option("seq", "N"))
                 .arg(option("ttl-ms", "N")),
         )
+        .subcommand(
+            Command::new("set-group")
+                .about("Move a workspace into a named group, or out of it with --clear")
+                .arg(required("workspace_id", "WORKSPACE_ID"))
+                .arg(
+                    Arg::new("group")
+                        .value_name("NAME")
+                        .required_unless_present("clear"),
+                )
+                .arg(flag("clear").conflicts_with("group")),
+        )
         .subcommand(id_command("close", "workspace_id", "Close a workspace"))
+}
+
+fn group_command() -> Command {
+    Command::new("group")
+        .about("Inspect workspace groups and report group metadata")
+        .subcommand(Command::new("list").about("List workspace groups and their metadata"))
+        .subcommand(
+            Command::new("report-metadata")
+                .about("Report display-only group metadata")
+                .arg(required("group", "NAME"))
+                .arg(option("source", "ID").required(true))
+                .arg(repeatable_option("token", "NAME=VALUE"))
+                .arg(repeatable_option("clear-token", "NAME"))
+                .arg(option("seq", "N"))
+                .arg(option("ttl-ms", "N")),
+        )
 }
 
 fn worktree_command() -> Command {
@@ -1184,6 +1213,7 @@ mod tests {
     fn spec_marks_runtime_required_options_as_required() {
         for (path, options) in [
             (&["workspace", "report-metadata"][..], &["source"][..]),
+            (&["group", "report-metadata"][..], &["source"][..]),
             (&["pane", "neighbor"][..], &["direction"][..]),
             (&["pane", "focus"][..], &["direction"][..]),
             (&["pane", "resize"][..], &["direction"][..]),

@@ -172,6 +172,27 @@ pub(crate) fn reserve_workspace_ids(workspaces: &[Workspace]) {
     }
 }
 
+/// Longest accepted workspace group name, in characters.
+pub(crate) const MAX_GROUP_NAME_CHARS: usize = 64;
+
+/// Trims a workspace group name and rejects empty, overlong or
+/// control-character names.
+pub(crate) fn normalize_group_name(raw: &str) -> Result<String, String> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err("group name must not be empty".to_string());
+    }
+    if name.chars().count() > MAX_GROUP_NAME_CHARS {
+        return Err(format!(
+            "group name may contain at most {MAX_GROUP_NAME_CHARS} characters"
+        ));
+    }
+    if name.chars().any(char::is_control) {
+        return Err("group name must not contain control characters".to_string());
+    }
+    Ok(name.to_string())
+}
+
 /// A named workspace containing tabs.
 pub struct Workspace {
     /// Stable public workspace identity, independent of display order.
@@ -194,6 +215,12 @@ pub struct Workspace {
     pub(crate) cached_git_space: Option<GitSpaceMetadata>,
     /// Explicit Herdr-managed worktree grouping provenance.
     pub worktree_space: Option<WorktreeSpaceMembership>,
+    /// Named group the workspace belongs to (set by `workspace.create` or
+    /// `workspace.set_group`); clients gather a group's members together.
+    pub group: Option<String>,
+    /// When an agent in this workspace was last working or blocked. Updated
+    /// on agent state changes, never during render.
+    pub(crate) last_busy_at: Option<std::time::SystemTime>,
     pub(crate) metadata_tokens: crate::metadata_tokens::MetadataTokens,
     pub(crate) metadata_token_sequences: HashMap<String, u64>,
     /// Public pane numbers within this workspace. Closed pane numbers are not reused.
@@ -262,6 +289,8 @@ impl Workspace {
             worktree_space: None,
             metadata_tokens: crate::metadata_tokens::MetadataTokens::default(),
             metadata_token_sequences: HashMap::new(),
+            group: None,
+            last_busy_at: None,
             public_pane_numbers,
             next_public_pane_number: 2,
             next_public_tab_number: 2,
@@ -414,6 +443,8 @@ impl Workspace {
                 worktree_space: None,
                 metadata_tokens: crate::metadata_tokens::MetadataTokens::default(),
                 metadata_token_sequences: HashMap::new(),
+                group: None,
+                last_busy_at: None,
                 public_pane_numbers,
                 next_public_pane_number: 2,
                 next_public_tab_number: 2,
@@ -1203,6 +1234,8 @@ impl Workspace {
             worktree_space: None,
             metadata_tokens: crate::metadata_tokens::MetadataTokens::default(),
             metadata_token_sequences: HashMap::new(),
+            group: None,
+            last_busy_at: None,
             public_pane_numbers,
             next_public_pane_number: 2,
             next_public_tab_number: 2,

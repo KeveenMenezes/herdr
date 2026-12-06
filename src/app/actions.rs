@@ -273,6 +273,11 @@ impl AppState {
                     .iter()
                     .filter_map(|workspace| workspace.metadata_tokens.next_expiry()),
             )
+            .chain(
+                self.group_metadata
+                    .values()
+                    .filter_map(|group| group.tokens.next_expiry()),
+            )
             .min()
     }
 
@@ -328,6 +333,17 @@ impl AppState {
                 Some(update)
             })
             .collect()
+    }
+
+    /// Expires group metadata tokens; returns whether any group changed.
+    pub(crate) fn expire_group_metadata_tokens(&mut self, now: std::time::Instant) -> bool {
+        let mut changed = false;
+        for group in self.group_metadata.values_mut() {
+            changed |= group.tokens.expire_at(now);
+        }
+        self.group_metadata
+            .retain(|_, group| !group.tokens.values().is_empty() || !group.sequences.is_empty());
+        changed
     }
 
     pub(crate) fn expire_metadata_tokens(

@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 mod agent_view;
 mod agents;
 mod env;
+mod groups;
 mod integrations;
 mod layouts;
 mod panes;
@@ -1088,6 +1089,13 @@ impl App {
             }
             Method::WorkspaceClose(target) => {
                 return self.handle_workspace_close(request.id, target);
+            }
+            Method::WorkspaceSetGroup(params) => {
+                return self.handle_workspace_set_group(request.id, params);
+            }
+            Method::GroupList(_) => return self.handle_group_list(request.id),
+            Method::GroupReportMetadata(params) => {
+                return self.handle_group_report_metadata(request.id, params);
             }
             Method::WorktreeList(_) | Method::WorktreeOpen(_) => {
                 return responses::encode_error(

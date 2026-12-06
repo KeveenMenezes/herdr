@@ -57,6 +57,8 @@ pub struct WorkspaceSnapshot {
     pub identity_cwd: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_space: Option<crate::workspace::WorktreeSpaceMembership>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     #[serde(default)]
     pub public_pane_numbers: HashMap<u32, usize>,
     #[serde(default)]
@@ -169,6 +171,7 @@ impl From<LegacyWorkspaceSnapshot> for WorkspaceSnapshot {
             custom_name: snap.custom_name,
             identity_cwd,
             worktree_space: None,
+            group: None,
             public_pane_numbers: HashMap::new(),
             next_public_pane_number: 0,
             public_tab_numbers: Vec::new(),
@@ -307,6 +310,7 @@ fn capture_workspace(
         custom_name: ws.custom_name.clone(),
         identity_cwd,
         worktree_space: ws.worktree_space.clone(),
+        group: ws.group.clone(),
         public_pane_numbers: ws
             .public_pane_numbers
             .iter()
@@ -695,6 +699,24 @@ mod tests {
     }
 
     #[test]
+    fn capture_keeps_the_workspace_group() {
+        let mut grouped = Workspace::test_new("one");
+        grouped.group = Some("env".to_string());
+        let workspaces = vec![grouped, Workspace::test_new("two")];
+        let snapshot = capture(
+            &workspaces,
+            &HashMap::new(),
+            &TerminalRuntimeRegistry::default(),
+            Some(0),
+            0,
+        );
+        assert_eq!(snapshot.workspaces[0].group.as_deref(), Some("env"));
+        assert!(snapshot.workspaces[1].group.is_none());
+        let json = serde_json::to_string(&snapshot).unwrap();
+        assert_eq!(json.matches("\"group\"").count(), 1);
+    }
+
+    #[test]
     fn round_trip_full_workspace_snapshot() {
         let mut panes = HashMap::new();
         panes.insert(
@@ -724,6 +746,7 @@ mod tests {
 
         let snap = SessionSnapshot {
             workspaces: vec![WorkspaceSnapshot {
+                group: Some("env".to_string()),
                 id: Some("wproj".to_string()),
                 custom_name: Some("pi-mono".to_string()),
                 identity_cwd: PathBuf::from("/home/can/Projects/herdr"),
@@ -760,6 +783,7 @@ mod tests {
 
         assert_eq!(restored.workspaces.len(), 1);
         assert_eq!(restored.workspaces[0].id.as_deref(), Some("wproj"));
+        assert_eq!(restored.workspaces[0].group.as_deref(), Some("env"));
         assert_eq!(
             restored.workspaces[0].custom_name.as_deref(),
             Some("pi-mono")
@@ -781,6 +805,10 @@ mod tests {
     #[test]
     fn current_session_fixture_parses() {
         let snap = parse_snapshot(session_fixture("current-herdr")).unwrap();
+        assert!(snap
+            .workspaces
+            .iter()
+            .all(|workspace| workspace.group.is_none()));
 
         assert_eq!(snap.version, 3);
         assert_eq!(snap.workspaces.len(), 2);
@@ -1425,6 +1453,7 @@ mod tests {
         let snap = SessionSnapshot {
             version: SNAPSHOT_VERSION,
             workspaces: vec![WorkspaceSnapshot {
+                group: None,
                 id: Some("test-ws".to_string()),
                 custom_name: Some("fallback test".to_string()),
                 identity_cwd: PathBuf::from("/tmp"),

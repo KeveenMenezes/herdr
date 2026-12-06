@@ -95,6 +95,12 @@ pub enum Method {
     WorkspaceReportMetadata(WorkspaceReportMetadataParams),
     #[serde(rename = "workspace.close")]
     WorkspaceClose(WorkspaceCloseParams),
+    #[serde(rename = "workspace.set_group")]
+    WorkspaceSetGroup(WorkspaceSetGroupParams),
+    #[serde(rename = "group.list")]
+    GroupList(EmptyParams),
+    #[serde(rename = "group.report_metadata")]
+    GroupReportMetadata(GroupReportMetadataParams),
     #[serde(rename = "worktree.list")]
     WorktreeList(WorktreeListParams),
     #[serde(rename = "worktree.create")]

@@ -1,6 +1,9 @@
 use super::*;
 
 const TAB_SCROLL_BUTTON_WIDTH: u16 = 3;
+/// Nerd Font Powerline thin half-circle outlines (left / right).
+const ROUNDED_TAB_LEFT: &str = "\u{e0b7}";
+const ROUNDED_TAB_RIGHT: &str = "\u{e0b5}";
 const MIN_TAB_STRIP_WIDTH: u16 =
     MIN_TAB_WIDTH + NEW_TAB_WIDTH + TAB_SCROLL_BUTTON_WIDTH.saturating_mul(2);
 
@@ -123,6 +126,9 @@ pub(crate) fn render_tab_bar(
             right_padding = padding.saturating_sub(left) as usize,
         );
         put_text(buffer, rect.x, rect.y, rect.width, &text, style);
+        if config.rounded_tabs {
+            round_tab_ends(buffer, rect, style, palette);
+        }
         hits.tabs.push((rect, tab.tab_id.clone()));
         first_visible.get_or_insert(index);
         last_visible = Some(index);
@@ -221,6 +227,32 @@ pub(crate) fn render_tab_bar(
         }
     }
     render_tab_bar_status(buffer, area, snapshot, palette);
+}
+
+/// Rounded tab ends: the edge cells (blank padding) become thin Powerline half-circle
+/// outlines in the tab's background color over the bar, a subtle rounded cue rather
+/// than a filled pill.
+fn round_tab_ends(buffer: &mut Buffer, rect: Rect, style: Style, palette: &Palette) {
+    let Some(fill) = style.bg else {
+        return;
+    };
+    if rect.width < 3 {
+        return;
+    }
+    let caps = [
+        (rect.x, ROUNDED_TAB_LEFT),
+        (rect.right() - 1, ROUNDED_TAB_RIGHT),
+    ];
+    for (x, symbol) in caps {
+        if buffer
+            .cell((x, rect.y))
+            .is_some_and(|cell| cell.symbol() == " ")
+        {
+            buffer[(x, rect.y)]
+                .set_symbol(symbol)
+                .set_style(Style::reset().fg(fill).bg(palette.panel_bg));
+        }
+    }
 }
 
 pub(crate) fn tab_bar_status_width(snapshot: &ClientShellSnapshot) -> u16 {

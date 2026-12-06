@@ -322,6 +322,10 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # New tabs can still be created with the configured keybinding.
 # hide_tab_bar_when_single_tab = false
 
+# Draw thin half-circle outlines at the ends of each tab. Needs a Nerd Font
+# (Powerline glyphs U+E0B7/U+E0B5); without one they show as missing glyphs.
+# rounded_tabs = false
+
 # Desktop tab row placement: "top" or "bottom".
 # tab_bar_position = "top"
 

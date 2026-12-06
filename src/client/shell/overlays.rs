@@ -237,9 +237,9 @@ fn panel(
     for x in a.x..a.right() {
         b[(x, a.y)]
             .set_symbol(if x == a.x {
-                "┌"
+                "╭"
             } else if x + 1 == a.right() {
-                "┐"
+                "╮"
             } else {
                 "─"
             })
@@ -247,9 +247,9 @@ fn panel(
         let y = a.bottom() - 1;
         b[(x, y)]
             .set_symbol(if x == a.x {
-                "└"
+                "╰"
             } else if x + 1 == a.right() {
-                "┘"
+                "╯"
             } else {
                 "─"
             })

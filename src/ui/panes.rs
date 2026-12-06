@@ -795,10 +795,10 @@ fn line_cell_symbol(line: LineCell) -> &'static str {
         (false, false, true, true) | (false, false, true, false) | (false, false, false, true) => {
             "─"
         }
-        (false, true, false, true) => "┌",
-        (false, true, true, false) => "┐",
-        (true, false, false, true) => "└",
-        (true, false, true, false) => "┘",
+        (false, true, false, true) => "╭",
+        (false, true, true, false) => "╮",
+        (true, false, false, true) => "╰",
+        (true, false, true, false) => "╯",
         _ => "",
     }
 }
@@ -939,6 +939,24 @@ fn color_to_rgb(color: Color) -> Option<Rgb> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pane_border_corners_are_rounded_and_junctions_stay_square() {
+        let cell = |up, down, left, right| {
+            super::line_cell_symbol(super::LineCell {
+                up,
+                down,
+                left,
+                right,
+            })
+        };
+        assert_eq!(cell(false, true, false, true), "╭");
+        assert_eq!(cell(false, true, true, false), "╮");
+        assert_eq!(cell(true, false, false, true), "╰");
+        assert_eq!(cell(true, false, true, false), "╯");
+        assert_eq!(cell(true, true, true, true), "┼");
+        assert_eq!(cell(false, true, true, true), "┬");
+    }
+
     use super::*;
     use crate::config::PaneBordersConfig;
     use crate::layout::PaneId;

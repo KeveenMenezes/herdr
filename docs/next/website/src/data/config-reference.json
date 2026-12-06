@@ -1036,6 +1036,12 @@
           "description": "Hide the tab row when the workspace has one tab."
         },
         {
+          "key": "ui.rounded_tabs",
+          "type": "boolean",
+          "default": "false",
+          "description": "Draw thin half-circle outlines at the ends of each tab. Needs a Nerd Font (Powerline glyphs)."
+        },
+        {
           "key": "ui.tab_bar_position",
           "type": "enum",
           "default": "\"top\"",

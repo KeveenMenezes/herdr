@@ -527,3 +527,33 @@ fn close_confirmation_error_becomes_client_owned_overlay_and_stable_workspace_cl
             if params.workspace_id == "ws_1" && !params.close_group
     ));
 }
+
+#[test]
+fn rounded_tabs_draw_thin_outline_caps_only_when_enabled() {
+    let top_row = |rounded: bool| {
+        let mut config = ClientShellConfig::from_config(&Config::default());
+        config.mobile_width_threshold = 0;
+        config.rounded_tabs = rounded;
+        let mut state = ClientShellState::new(config);
+        state.set_snapshot(Box::new(snapshot()));
+        state.set_pane_surface(surface());
+        let frame = state.compose(80, 20).expect("tab bar frame");
+        let (rect, _) = state.hits.tabs[0];
+        let row = frame.cells[..frame.width as usize]
+            .iter()
+            .map(|cell| cell.symbol.clone())
+            .collect::<Vec<_>>();
+        (row, rect)
+    };
+
+    let (plain, rect) = top_row(false);
+    assert_eq!(plain[rect.x as usize], " ");
+    assert_eq!(plain[rect.right() as usize - 1], " ");
+
+    let (rounded, rect) = top_row(true);
+    assert_eq!(rounded[rect.x as usize], "\u{e0b7}");
+    assert_eq!(rounded[rect.right() as usize - 1], "\u{e0b5}");
+    assert!(!rounded
+        .iter()
+        .any(|symbol| symbol == "\u{e0b6}" || symbol == "\u{e0b4}"));
+}

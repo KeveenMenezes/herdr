@@ -144,6 +144,7 @@ pub(super) fn render_notification_card(
     Clear.render(rect, buffer);
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(ratatui::widgets::BorderType::Rounded)
         .border_style(Style::default().fg(palette.overlay0))
         .style(Style::default().bg(palette.panel_bg));
     let inner = block.inner(rect);

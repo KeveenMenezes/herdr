@@ -1159,3 +1159,21 @@ fn sidebar_focus_mode_navigation_skips_the_hidden_spaces() {
         Some("ws_5")
     );
 }
+
+#[test]
+fn sidebar_focus_mode_ignores_collapsed_worktree_groups() {
+    let mut projected = grouped_workspaces();
+    projected.workspaces[2].agent_status = AgentStatus::Blocked;
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    state.collapsed_groups.insert("repo".into());
+    state.invoke_action_on_request(crate::input::KeybindAction::ToggleSidebarFocus);
+    state.compose(100, 28).unwrap();
+    assert_eq!(local_workspace_hits(&state), ["ws_1", "ws_3"]);
+    assert!(state
+        .hits
+        .workspaces
+        .iter()
+        .all(|hit| hit.group_toggle.is_none()));
+}

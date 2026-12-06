@@ -129,7 +129,11 @@ pub(crate) fn agent_rows(
                     Some(ResolvedToken::new(kind, style))
                 })
                 .collect::<Vec<_>>();
-            (!resolved.is_empty()).then_some(resolved)
+            // A row of only fill items has nothing to show: it disappears like an empty row.
+            resolved
+                .iter()
+                .any(|token| !matches!(token.kind, ResolvedTokenKind::Fill(_)))
+                .then_some(resolved)
         })
         .collect()
 }
@@ -191,7 +195,11 @@ pub(crate) fn space_rows(
                     Some(ResolvedToken::new(kind, style))
                 })
                 .collect::<Vec<_>>();
-            (!resolved.is_empty()).then_some(resolved)
+            // A row of only fill items has nothing to show: it disappears like an empty row.
+            resolved
+                .iter()
+                .any(|token| !matches!(token.kind, ResolvedTokenKind::Fill(_)))
+                .then_some(resolved)
         })
         .collect()
 }
@@ -698,6 +706,16 @@ rows = [[{ token = "$load", rules = [{ lt = 50, hide = true }] }], ["workspace"]
         let rows = agent_rows(&config, context(&entry), "working");
         let text = joined(&row_text(&rows[0], 12));
         assert_eq!(text, "pi       ▰▰▱");
+    }
+
+    #[test]
+    fn a_row_with_only_fill_left_disappears() {
+        let config: AgentsSidebarConfig =
+            toml::from_str(r##"rows = [["agent"], ["$title", "fill", "$ctx"]]"##).unwrap();
+        let mut entry = entry();
+        assert_eq!(agent_rows(&config, context(&entry), "working").len(), 1);
+        entry.tokens.insert("ctx".into(), "▰▱".into());
+        assert_eq!(agent_rows(&config, context(&entry), "working").len(), 2);
     }
 
     fn stage_rows(tokens: &[(&str, &str)]) -> Vec<Vec<ResolvedToken>> {

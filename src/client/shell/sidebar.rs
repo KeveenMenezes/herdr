@@ -238,7 +238,14 @@ pub(crate) fn render_sidebar(
             .add_modifier(Modifier::BOLD),
     );
 
-    let entries = sidebar_workspace_entries(snapshot, state.collapsed_groups, state.sidebar_focus);
+    // Focus mode lists flat: no group is collapsed there, so no aggregated status or chevron.
+    let no_collapsed_groups = HashSet::new();
+    let collapsed_groups = if state.sidebar_focus {
+        &no_collapsed_groups
+    } else {
+        state.collapsed_groups
+    };
+    let entries = sidebar_workspace_entries(snapshot, collapsed_groups, state.sidebar_focus);
     let body = Rect::new(
         workspace_area.x,
         workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),
@@ -257,7 +264,7 @@ pub(crate) fn render_sidebar(
                 .map(|workspace| {
                     workspace_rows(
                         workspace,
-                        displayed_workspace_status(snapshot, workspace, state.collapsed_groups),
+                        displayed_workspace_status(snapshot, workspace, collapsed_groups),
                         entry.indented,
                         &config.spaces,
                     )
@@ -325,7 +332,7 @@ pub(crate) fn render_sidebar(
         let Some(workspace) = snapshot.workspaces.get(entry.index) else {
             continue;
         };
-        let status = displayed_workspace_status(snapshot, workspace, state.collapsed_groups);
+        let status = displayed_workspace_status(snapshot, workspace, collapsed_groups);
         let rows = workspace_rows(workspace, status, entry.indented, &config.spaces);
         let row_height = (rows.len().max(1).min(u16::MAX as usize) as u16).min(body.height);
         if y.saturating_add(row_height) > body.bottom() {
@@ -356,14 +363,18 @@ pub(crate) fn render_sidebar(
             dragged,
             palette,
         );
-        let group_toggle = render_parent_group_toggle(
-            buffer,
-            rect,
-            snapshot,
-            entry.index,
-            state.collapsed_groups,
-            palette,
-        );
+        let group_toggle = (!state.sidebar_focus)
+            .then(|| {
+                render_parent_group_toggle(
+                    buffer,
+                    rect,
+                    snapshot,
+                    entry.index,
+                    collapsed_groups,
+                    palette,
+                )
+            })
+            .flatten();
         hits.workspaces.push(WorkspaceHit {
             rect,
             endpoint_id: ClientEndpointId::Local,

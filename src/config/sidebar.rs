@@ -104,6 +104,21 @@ pub struct SidebarTokenStyle {
     pub dim: Option<bool>,
 }
 
+/// How a styled token occurrence is drawn apart from its colors.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SidebarTokenDisplay {
+    /// Drawn instead of the token's value; rules still match the value.
+    pub glyph: Option<String>,
+    /// Drops the token, and its separator, when its value is the empty string.
+    pub hide_empty: bool,
+}
+
+const MAX_SIDEBAR_GLYPH_CHARS: usize = 8;
+static NO_SIDEBAR_TOKEN_DISPLAY: SidebarTokenDisplay = SidebarTokenDisplay {
+    glyph: None,
+    hide_empty: false,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentSidebarToken {
     StateIcon,
@@ -122,6 +137,7 @@ pub enum AgentSidebarToken {
         token: Box<AgentSidebarToken>,
         style: SidebarTokenStyle,
         rules: Vec<SidebarTokenRule>,
+        display: SidebarTokenDisplay,
     },
 }
 
@@ -139,10 +155,18 @@ pub enum SpaceSidebarToken {
         token: Box<SpaceSidebarToken>,
         style: SidebarTokenStyle,
         rules: Vec<SidebarTokenRule>,
+        display: SidebarTokenDisplay,
     },
 }
 
 impl AgentSidebarToken {
+    pub(crate) fn display(&self) -> &SidebarTokenDisplay {
+        match self {
+            Self::Styled { display, .. } => display,
+            _ => &NO_SIDEBAR_TOKEN_DISPLAY,
+        }
+    }
+
     fn fill_char(&self) -> Option<char> {
         match self {
             Self::Fill(ch) => Some(*ch),
@@ -166,6 +190,13 @@ impl AgentSidebarToken {
 }
 
 impl SpaceSidebarToken {
+    pub(crate) fn display(&self) -> &SidebarTokenDisplay {
+        match self {
+            Self::Styled { display, .. } => display,
+            _ => &NO_SIDEBAR_TOKEN_DISPLAY,
+        }
+    }
+
     fn fill_char(&self) -> Option<char> {
         match self {
             Self::Fill(ch) => Some(*ch),
@@ -202,6 +233,10 @@ struct RawStyledSidebarToken {
     rules: Vec<SidebarTokenRule>,
     #[serde(default)]
     char: Option<String>,
+    #[serde(default)]
+    glyph: Option<String>,
+    #[serde(default)]
+    hide_empty: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -216,6 +251,7 @@ struct RawSidebarTokenParts {
     style: Option<SidebarTokenStyle>,
     rules: Vec<SidebarTokenRule>,
     fill_char: Option<char>,
+    display: SidebarTokenDisplay,
 }
 
 const FILL_TOKEN: &str = "fill";
@@ -233,6 +269,18 @@ fn parse_fill_char(value: &str) -> Result<char, String> {
     }
 }
 
+fn validate_glyph(glyph: &str) -> Result<(), String> {
+    if glyph.is_empty()
+        || glyph.chars().count() > MAX_SIDEBAR_GLYPH_CHARS
+        || glyph.chars().any(char::is_control)
+    {
+        return Err(format!(
+            "sidebar glyph must be 1 to {MAX_SIDEBAR_GLYPH_CHARS} printable characters"
+        ));
+    }
+    Ok(())
+}
+
 impl RawSidebarToken {
     fn parts(self) -> Result<RawSidebarTokenParts, String> {
         match self {
@@ -241,6 +289,7 @@ impl RawSidebarToken {
                 style: None,
                 rules: Vec::new(),
                 fill_char: None,
+                display: SidebarTokenDisplay::default(),
             }),
             Self::Styled(token) => {
                 if token.rules.len() > 16 {
@@ -261,6 +310,17 @@ impl RawSidebarToken {
                     Some(value) => Some(parse_fill_char(value)?),
                     None => None,
                 };
+                if (token.glyph.is_some() || token.hide_empty.is_some())
+                    && matches!(
+                        token.token.as_str(),
+                        "state_icon" | "git_status" | FILL_TOKEN
+                    )
+                {
+                    return Err("sidebar glyph and hide_empty require a text-valued token".into());
+                }
+                if let Some(glyph) = token.glyph.as_deref() {
+                    validate_glyph(glyph)?;
+                }
                 Ok(RawSidebarTokenParts {
                     name: token.token,
                     style: Some(SidebarTokenStyle {
@@ -270,6 +330,10 @@ impl RawSidebarToken {
                     }),
                     rules: token.rules,
                     fill_char,
+                    display: SidebarTokenDisplay {
+                        glyph: token.glyph,
+                        hide_empty: token.hide_empty.unwrap_or(false),
+                    },
                 })
             }
         }
@@ -304,6 +368,7 @@ fn serialize_styled_token<S>(
     fill_char: Option<char>,
     style: SidebarTokenStyle,
     rules: &[SidebarTokenRule],
+    display: &SidebarTokenDisplay,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -326,6 +391,12 @@ where
     }
     if !rules.is_empty() {
         map.serialize_entry("rules", rules)?;
+    }
+    if let Some(glyph) = &display.glyph {
+        map.serialize_entry("glyph", glyph)?;
+    }
+    if display.hide_empty {
+        map.serialize_entry("hide_empty", &true)?;
     }
     map.end()
 }
@@ -370,11 +441,13 @@ impl Serialize for AgentSidebarToken {
                 token,
                 style,
                 rules,
+                display,
             } => serialize_styled_token(
                 agent_token_name(token),
                 token.fill_char(),
                 *style,
                 rules,
+                display,
                 serializer,
             ),
             Self::Fill(ch) if *ch != DEFAULT_FILL_CHAR => serialize_styled_token(
@@ -382,6 +455,7 @@ impl Serialize for AgentSidebarToken {
                 Some(*ch),
                 SidebarTokenStyle::default(),
                 &[],
+                &NO_SIDEBAR_TOKEN_DISPLAY,
                 serializer,
             ),
             token => serializer.serialize_str(&agent_token_name(token)),
@@ -405,6 +479,7 @@ impl<'de> Deserialize<'de> for AgentSidebarToken {
             style,
             rules,
             fill_char,
+            display,
         } = RawSidebarToken::deserialize(deserializer)?
             .parts()
             .map_err(serde::de::Error::custom)?;
@@ -432,6 +507,7 @@ impl<'de> Deserialize<'de> for AgentSidebarToken {
             token: Box::new(token),
             style,
             rules,
+            display,
         }))
     }
 }
@@ -446,11 +522,13 @@ impl Serialize for SpaceSidebarToken {
                 token,
                 style,
                 rules,
+                display,
             } => serialize_styled_token(
                 space_token_name(token),
                 token.fill_char(),
                 *style,
                 rules,
+                display,
                 serializer,
             ),
             Self::Fill(ch) if *ch != DEFAULT_FILL_CHAR => serialize_styled_token(
@@ -458,6 +536,7 @@ impl Serialize for SpaceSidebarToken {
                 Some(*ch),
                 SidebarTokenStyle::default(),
                 &[],
+                &NO_SIDEBAR_TOKEN_DISPLAY,
                 serializer,
             ),
             token => serializer.serialize_str(&space_token_name(token)),
@@ -481,6 +560,7 @@ impl<'de> Deserialize<'de> for SpaceSidebarToken {
             style,
             rules,
             fill_char,
+            display,
         } = RawSidebarToken::deserialize(deserializer)?
             .parts()
             .map_err(serde::de::Error::custom)?;
@@ -504,6 +584,7 @@ impl<'de> Deserialize<'de> for SpaceSidebarToken {
             token: Box::new(token),
             style,
             rules,
+            display,
         }))
     }
 }
@@ -867,6 +948,53 @@ rows = [["agent", "fill", "$ctx"]]
             r##"{ token = "fill", char = "" }"##,
             r##"{ token = "fill", char = "界" }"##,
             r##"{ token = "fill", rules = [{ equals = "x" }] }"##,
+        ] {
+            let input = format!("[ui.sidebar.spaces]\nrows = [[{token}]]\n");
+            assert!(
+                toml::from_str::<crate::config::Config>(&input).is_err(),
+                "{token} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn glyph_and_hide_empty_parse_round_trip_and_reject_non_text_tokens() {
+        let input = r##"
+[ui.sidebar.spaces]
+rows = [[{ token = "$stage", glyph = "▮ ", hide_empty = true, rules = [{ equals = "build", fg = "#29b8db" }] }, { token = "workspace", hide_empty = false }]]
+[ui.sidebar.agents]
+rows = [[{ token = "$role", glyph = "◆" }]]
+"##;
+        let config: crate::config::Config = toml::from_str(input).expect("glyph config");
+        let stage = &config.ui.sidebar.spaces.rows[0][0];
+        assert_eq!(stage.display().glyph.as_deref(), Some("▮ "));
+        assert!(stage.display().hide_empty);
+        assert!(!config.ui.sidebar.spaces.rows[0][1].display().hide_empty);
+        assert_eq!(
+            config.ui.sidebar.agents.rows[0][0]
+                .display()
+                .glyph
+                .as_deref(),
+            Some("◆")
+        );
+        assert_eq!(
+            SpaceSidebarToken::Workspace.display(),
+            &SidebarTokenDisplay::default()
+        );
+
+        let encoded = toml::to_string(&config.ui.sidebar).expect("encode");
+        assert!(encoded.contains("glyph = \"▮ \""), "{encoded}");
+        assert!(encoded.contains("hide_empty = true"), "{encoded}");
+        let decoded: SidebarConfig = toml::from_str(&encoded).expect("decode");
+        assert_eq!(decoded, config.ui.sidebar);
+
+        for token in [
+            r##"{ token = "state_icon", glyph = "x" }"##,
+            r##"{ token = "git_status", hide_empty = true }"##,
+            r##"{ token = "fill", glyph = "x" }"##,
+            r##"{ token = "$stage", glyph = "" }"##,
+            r##"{ token = "$stage", glyph = "123456789" }"##,
+            r##"{ token = "$stage", glyph = "a\u0007" }"##,
         ] {
             let input = format!("[ui.sidebar.spaces]\nrows = [[{token}]]\n");
             assert!(

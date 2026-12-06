@@ -361,6 +361,8 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # A token occurrence may be styled with { token = "workspace", fg = "#89b4fa", bold = true, dim = false }.
 # Omitted style fields preserve the contextual default.
 # "fill" (or { token = "fill", char = "─" }) takes the width left on the line, pushing the rest right.
+# Text tokens also take glyph = "▮ " (drawn instead of the value, colored by its rules) and
+# hide_empty = true (drop the token when its value is empty).
 # [ui.sidebar.agents]
 # Blank rows between agent entries. Set to 1 to restore the previous spacing.
 # row_gap = 0

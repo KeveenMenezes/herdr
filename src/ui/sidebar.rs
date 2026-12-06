@@ -117,6 +117,7 @@ pub(crate) fn resolved_token_spans(
         .iter()
         .map(|token| match &token.kind {
             ResolvedTokenKind::StateIcon => display_width(state_icon.0),
+            ResolvedTokenKind::Glyph(glyph) => display_width(glyph),
             ResolvedTokenKind::GitStatus { ahead, behind } => {
                 usize::from(*ahead > 0) * display_width(&format!("↑{ahead}"))
                     + usize::from(*behind > 0) * display_width(&format!("↓{behind}"))
@@ -279,6 +280,10 @@ pub(crate) fn resolved_token_spans(
                     ));
                 }
             }
+            ResolvedTokenKind::Glyph(glyph) => spans.push(Span::styled(
+                glyph.clone(),
+                apply_token_style(custom_style, token.style),
+            )),
             ResolvedTokenKind::Fill(ch) => {
                 if budgets[index] > 0 {
                     spans.push(Span::styled(

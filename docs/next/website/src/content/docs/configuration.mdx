@@ -443,6 +443,18 @@ The first matching rule wins. Its specified style fields override the occurrence
 
 Rules work with text-valued built-ins and custom `$name` tokens in Agent rows, `rows_by_agent` overrides, and Space rows. Custom tokens match their reported value: `$load` reporting `"90"` selects red and bold above, `"60"` selects yellow, and `"90%"` keeps white. Unreported tokens still disappear. `state_icon` and composite `git_status` accept fixed styles only, not rules. Unknown conditions and malformed rules are rejected when loading config; regex, fuzzy matching, and scripts are not supported.
 
+Text-valued tokens (not `state_icon`, `git_status` or `fill`) also accept two display options. `glyph` draws a fixed text of 1 to 8 characters instead of the token's value, while `rules` still match the real value, so a value can become a colored mark. No separator follows a glyph; put the spacing inside it (`"▮ "`). `hide_empty = true` drops the token, and its separator, when its value is the empty string (an unreported token always disappears). For example, a task's stage as a colored bar, and a diamond for the workspace that reports `role=epic`:
+
+```toml
+[ui.sidebar.spaces]
+rows = [[
+  "state_icon",
+  { token = "$role", glyph = "◆ ", hide_empty = true, rules = [{ equals = "epic", fg = "#a579c3" }] },
+  { token = "$stage", glyph = "▮ ", hide_empty = true, rules = [{ equals = "build", fg = "#29b8db" }, { equals = "ship", fg = "#98c379" }] },
+  "workspace",
+]]
+```
+
 `row_gap` controls the blank terminal rows between entries, independently for the Agent and Space panels. It defaults to `0`, which packs entries together; set it to `1` to restore the previous spacing. It does not add spacing between the content lines declared in `rows`. Consecutive indented worktree children remain packed as one Space group.
 
 Override the complete Agent layout for a known agent under `rows_by_agent`:

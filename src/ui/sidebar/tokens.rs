@@ -26,6 +26,8 @@ pub(crate) enum ResolvedTokenKind {
     },
     /// Takes the width the rest of the line leaves, drawn with this character.
     Fill(char),
+    /// A configured glyph drawn instead of the token's value (styled by the value's rules).
+    Glyph(String),
     Custom(String),
 }
 
@@ -41,7 +43,7 @@ impl ResolvedTokenKind {
             | Self::TerminalTitle(value)
             | Self::Branch(value)
             | Self::Custom(value) => Some(value),
-            Self::StateIcon | Self::GitStatus { .. } | Self::Fill(_) => None,
+            Self::StateIcon | Self::GitStatus { .. } | Self::Fill(_) | Self::Glyph(_) => None,
         }
     }
 }
@@ -116,9 +118,14 @@ pub(crate) fn agent_rows(
                             .map(ResolvedTokenKind::Custom),
                         AgentSidebarToken::Styled { .. } => None,
                     }?;
+                    let display = configured.display();
+                    if display.hide_empty && kind.text_value() == Some("") {
+                        return None;
+                    }
                     let style = kind
                         .text_value()
                         .map_or(Some(style), |value| configured.style_for_value(value))?;
+                    let kind = display.glyph.clone().map_or(kind, ResolvedTokenKind::Glyph);
                     Some(ResolvedToken::new(kind, style))
                 })
                 .collect::<Vec<_>>();
@@ -173,9 +180,14 @@ pub(crate) fn space_rows(
                             .map(ResolvedTokenKind::Custom),
                         SpaceSidebarToken::Styled { .. } => None,
                     }?;
+                    let display = configured.display();
+                    if display.hide_empty && kind.text_value() == Some("") {
+                        return None;
+                    }
                     let style = kind
                         .text_value()
                         .map_or(Some(style), |value| configured.style_for_value(value))?;
+                    let kind = display.glyph.clone().map_or(kind, ResolvedTokenKind::Glyph);
                     Some(ResolvedToken::new(kind, style))
                 })
                 .collect::<Vec<_>>();
@@ -188,6 +200,9 @@ pub(crate) fn separator(previous: &ResolvedToken, current: &ResolvedToken) -> &'
     if matches!(previous.kind, ResolvedTokenKind::Fill(_))
         || matches!(current.kind, ResolvedTokenKind::Fill(_))
     {
+        ""
+    } else if matches!(previous.kind, ResolvedTokenKind::Glyph(_)) {
+        // A glyph carries its own spacing, e.g. "▮ ".
         ""
     } else if matches!(previous.kind, ResolvedTokenKind::StateIcon)
         || matches!(current.kind, ResolvedTokenKind::GitStatus { .. })
@@ -683,5 +698,99 @@ rows = [[{ token = "$load", rules = [{ lt = 50, hide = true }] }], ["workspace"]
         let rows = agent_rows(&config, context(&entry), "working");
         let text = joined(&row_text(&rows[0], 12));
         assert_eq!(text, "pi       ▰▰▱");
+    }
+
+    fn stage_rows(tokens: &[(&str, &str)]) -> Vec<Vec<ResolvedToken>> {
+        let config: SpacesSidebarConfig = toml::from_str(
+            r##"rows = [[
+  "state_icon",
+  { token = "$role", glyph = "◆ ", hide_empty = true, rules = [{ equals = "epic", fg = "#a579c3" }] },
+  { token = "$stage", glyph = "▮ ", hide_empty = true, rules = [{ equals = "build", fg = "#29b8db" }] },
+  "workspace",
+]]"##,
+        )
+        .unwrap();
+        let tokens = tokens
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        space_rows(
+            &config,
+            SpaceTokenContext {
+                workspace: "8880 task",
+                branch: None,
+                state_text: "idle",
+                ahead_behind: None,
+                tokens: &tokens,
+                suppress_git_details: false,
+            },
+        )
+    }
+
+    #[test]
+    fn glyph_replaces_the_value_and_keeps_the_rule_color_without_a_separator_after_it() {
+        let rows = stage_rows(&[("role", ""), ("stage", "build")]);
+        assert_eq!(rows[0].len(), 3, "the empty $role is dropped");
+        assert_eq!(rows[0][1].kind, ResolvedTokenKind::Glyph("▮ ".into()));
+        let spans = row_text(&rows[0], 30);
+        assert_eq!(joined(&spans), "* ▮ 8880 task");
+        let glyph = spans.iter().find(|(text, _)| text == "▮ ").unwrap();
+        assert_eq!(glyph.1, Some(ratatui::style::Color::Rgb(0x29, 0xb8, 0xdb)));
+
+        let rows = stage_rows(&[("role", "epic")]);
+        let spans = row_text(&rows[0], 30);
+        assert_eq!(joined(&spans), "* ◆ 8880 task");
+        let glyph = spans.iter().find(|(text, _)| text == "◆ ").unwrap();
+        assert_eq!(glyph.1, Some(ratatui::style::Color::Rgb(0xa5, 0x79, 0xc3)));
+    }
+
+    #[test]
+    fn hide_empty_drops_an_empty_value_and_its_separator_only_when_asked() {
+        let config: SpacesSidebarConfig = toml::from_str(
+            r##"rows = [["workspace", { token = "$a", hide_empty = true }, { token = "$b" }, "$c"]]"##,
+        )
+        .unwrap();
+        let tokens = std::collections::HashMap::from([
+            ("a".to_string(), String::new()),
+            ("b".to_string(), String::new()),
+            ("c".to_string(), "z".to_string()),
+        ]);
+        let rows = space_rows(
+            &config,
+            SpaceTokenContext {
+                workspace: "ws",
+                branch: None,
+                state_text: "idle",
+                ahead_behind: None,
+                tokens: &tokens,
+                suppress_git_details: false,
+            },
+        );
+        assert_eq!(
+            rows[0]
+                .iter()
+                .map(|token| token.kind.clone())
+                .collect::<Vec<_>>(),
+            vec![
+                ResolvedTokenKind::Workspace("ws".into()),
+                ResolvedTokenKind::Custom(String::new()),
+                ResolvedTokenKind::Custom("z".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn glyph_and_hide_empty_work_in_agent_rows() {
+        let config: AgentsSidebarConfig = toml::from_str(
+            r##"rows = [[{ token = "$mark", glyph = "●", hide_empty = true }, "agent"]]"##,
+        )
+        .unwrap();
+        let mut entry = entry();
+        entry.tokens.insert("mark".into(), "x".into());
+        let rows = agent_rows(&config, context(&entry), "working");
+        assert_eq!(joined(&row_text(&rows[0], 20)), "●pi");
+        entry.tokens.insert("mark".into(), String::new());
+        let rows = agent_rows(&config, context(&entry), "working");
+        assert_eq!(joined(&row_text(&rows[0], 20)), "pi");
     }
 }

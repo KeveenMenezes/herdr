@@ -229,6 +229,9 @@ pub struct Workspace {
     /// the workspace was created). Updated on agent state changes, never
     /// during render.
     pub(crate) last_busy_at: Option<std::time::SystemTime>,
+    /// Panes whose agent is working or blocked right now, kept in step with
+    /// `last_busy_at` so removing one still records the busy time.
+    pub(crate) busy_panes: std::collections::HashSet<PaneId>,
     pub(crate) metadata_tokens: crate::metadata_tokens::MetadataTokens,
     pub(crate) metadata_token_sequences: HashMap<String, u64>,
     /// Public pane numbers within this workspace. Closed pane numbers are not reused.
@@ -299,6 +302,7 @@ impl Workspace {
             metadata_token_sequences: HashMap::new(),
             group: None,
             last_busy_at: Some(std::time::SystemTime::now()),
+            busy_panes: std::collections::HashSet::new(),
             public_pane_numbers,
             next_public_pane_number: 2,
             next_public_tab_number: 2,
@@ -453,6 +457,7 @@ impl Workspace {
                 metadata_token_sequences: HashMap::new(),
                 group: None,
                 last_busy_at: Some(std::time::SystemTime::now()),
+                busy_panes: std::collections::HashSet::new(),
                 public_pane_numbers,
                 next_public_pane_number: 2,
                 next_public_tab_number: 2,
@@ -1186,6 +1191,21 @@ impl Workspace {
 
     fn unregister_pane(&mut self, pane_id: PaneId) {
         self.public_pane_numbers.remove(&pane_id);
+        if self.busy_panes.remove(&pane_id) {
+            self.last_busy_at = Some(std::time::SystemTime::now());
+        }
+    }
+
+    /// Records an agent state change of `pane_id` for the workspace's idle time.
+    pub(crate) fn note_pane_busy(&mut self, pane_id: PaneId, busy: bool, was_busy: bool) {
+        if busy || was_busy {
+            self.last_busy_at = Some(std::time::SystemTime::now());
+        }
+        if busy {
+            self.busy_panes.insert(pane_id);
+        } else {
+            self.busy_panes.remove(&pane_id);
+        }
     }
 
     #[cfg(test)]
@@ -1244,6 +1264,7 @@ impl Workspace {
             metadata_token_sequences: HashMap::new(),
             group: None,
             last_busy_at: Some(std::time::SystemTime::now()),
+            busy_panes: std::collections::HashSet::new(),
             public_pane_numbers,
             next_public_pane_number: 2,
             next_public_tab_number: 2,
@@ -1530,6 +1551,23 @@ mod tests {
 
         let fourth = ws.test_split(Direction::Horizontal);
         assert_eq!(ws.public_pane_number(fourth), Some(4));
+    }
+
+    #[test]
+    fn closing_a_busy_pane_records_the_busy_time() {
+        let mut ws = Workspace::test_new("test");
+        let quiet_root = ws.tabs[0].root_pane;
+        let second_tab = ws.test_add_tab(None);
+        let busy_root = ws.tabs[second_tab].root_pane;
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+
+        ws.note_pane_busy(busy_root, true, false);
+        ws.note_pane_busy(quiet_root, false, false);
+        ws.last_busy_at = Some(old);
+        assert!(ws.close_tab(second_tab));
+
+        assert!(ws.last_busy_at.expect("busy time") > old);
+        assert!(ws.busy_panes.is_empty());
     }
 
     #[test]

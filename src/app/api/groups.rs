@@ -116,6 +116,11 @@ impl App {
         if !self.state.group_metadata.contains_key(&group)
             && self.state.group_metadata.len() >= MAX_GROUPS_WITH_METADATA
         {
+            self.state.forget_memberless_group_metadata();
+        }
+        if !self.state.group_metadata.contains_key(&group)
+            && self.state.group_metadata.len() >= MAX_GROUPS_WITH_METADATA
+        {
             return encode_error(
                 id,
                 "group_metadata_limit",
@@ -318,6 +323,40 @@ mod tests {
     }
 
     #[test]
+    fn group_limit_forgets_groups_without_members_first() {
+        let mut app = test_app();
+        set_group(&mut app, 0, Some("g0"));
+        for index in 0..MAX_GROUPS_WITH_METADATA {
+            report(&mut app, &format!("g{index}"), &[("wip", Some("1"))]);
+        }
+
+        let _: SuccessResponse =
+            serde_json::from_str(&report(&mut app, "new-epic", &[("wip", Some("0/3"))])).unwrap();
+
+        assert_eq!(
+            app.state.group_metadata.keys().collect::<Vec<_>>(),
+            ["g0", "new-epic"]
+        );
+    }
+
+    #[test]
+    fn expiry_forgets_sequence_state_of_memberless_groups() {
+        let mut app = test_app();
+        set_group(&mut app, 0, Some("kept"));
+        report_with(&mut app, "kept", &[("wip", None)], Some(1), None);
+        report_with(&mut app, "gone", &[("wip", None)], Some(1), None);
+        assert_eq!(app.state.group_metadata.len(), 2);
+
+        app.state
+            .expire_group_metadata_tokens(std::time::Instant::now());
+
+        assert_eq!(
+            app.state.group_metadata.keys().collect::<Vec<_>>(),
+            ["kept"]
+        );
+    }
+
+    #[test]
     fn group_metadata_honors_sequences() {
         let mut app = test_app();
         report_with(&mut app, "env", &[("wip", Some("2/3"))], Some(5), None);
@@ -336,6 +375,11 @@ mod tests {
         let mut app = test_app();
         for index in 0..MAX_GROUPS_WITH_METADATA {
             report(&mut app, &format!("g{index}"), &[("wip", Some("1"))]);
+            app.state
+                .workspaces
+                .push(crate::workspace::Workspace::test_new(&format!("w{index}")));
+            let last = app.state.workspaces.len() - 1;
+            app.state.workspaces[last].group = Some(format!("g{index}"));
         }
         assert_eq!(
             error_code(&report(&mut app, "one-too-many", &[("wip", Some("1"))])),

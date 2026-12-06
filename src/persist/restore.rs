@@ -433,6 +433,7 @@ fn restore_workspace(
                     .map(|secs| std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
                     .unwrap_or_else(std::time::SystemTime::now),
             ),
+            busy_panes: std::collections::HashSet::new(),
             public_pane_numbers,
             next_public_pane_number,
             next_public_tab_number,

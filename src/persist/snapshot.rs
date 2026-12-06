@@ -291,6 +291,34 @@ pub fn capture(
     }
 }
 
+/// A workspace whose agent is still working or blocked is busy up to the capture,
+/// so a restart does not count the running stretch as idle time.
+fn workspace_last_busy(
+    ws: &Workspace,
+    terminals: &std::collections::HashMap<
+        crate::terminal::TerminalId,
+        crate::terminal::TerminalState,
+    >,
+) -> Option<std::time::SystemTime> {
+    let busy = ws.tabs.iter().any(|tab| {
+        tab.panes.values().any(|pane| {
+            terminals
+                .get(&pane.attached_terminal_id)
+                .is_some_and(|terminal| {
+                    matches!(
+                        terminal.state,
+                        crate::detect::AgentState::Working | crate::detect::AgentState::Blocked
+                    )
+                })
+        })
+    });
+    if busy {
+        Some(std::time::SystemTime::now())
+    } else {
+        ws.last_busy_at
+    }
+}
+
 fn capture_workspace(
     ws: &Workspace,
     terminals: &std::collections::HashMap<
@@ -315,7 +343,7 @@ fn capture_workspace(
         identity_cwd,
         worktree_space: ws.worktree_space.clone(),
         group: ws.group.clone(),
-        last_busy_unix: ws.last_busy_at.and_then(crate::workspace::unix_seconds),
+        last_busy_unix: workspace_last_busy(ws, terminals).and_then(crate::workspace::unix_seconds),
         public_pane_numbers: ws
             .public_pane_numbers
             .iter()
@@ -719,6 +747,32 @@ mod tests {
         assert!(snapshot.workspaces[1].group.is_none());
         let json = serde_json::to_string(&snapshot).unwrap();
         assert_eq!(json.matches("\"group\"").count(), 1);
+    }
+
+    #[test]
+    fn capture_counts_a_still_busy_workspace_as_busy_until_now() {
+        let mut state = state_with_workspaces(&["busy", "quiet"]);
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+        for workspace in &mut state.workspaces {
+            workspace.last_busy_at = Some(old);
+        }
+        let busy_terminal = state.workspaces[0].tabs[0]
+            .panes
+            .values()
+            .next()
+            .expect("pane")
+            .attached_terminal_id
+            .clone();
+        state
+            .terminals
+            .get_mut(&busy_terminal)
+            .expect("terminal")
+            .state = crate::detect::AgentState::Working;
+
+        let snapshot = capture_from_state(&state);
+
+        assert!(snapshot.workspaces[0].last_busy_unix.expect("busy") > 1_000);
+        assert_eq!(snapshot.workspaces[1].last_busy_unix, Some(1_000));
     }
 
     #[test]

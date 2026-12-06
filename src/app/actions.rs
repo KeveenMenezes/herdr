@@ -341,9 +341,29 @@ impl AppState {
         for group in self.group_metadata.values_mut() {
             changed |= group.tokens.expire_at(now);
         }
-        self.group_metadata
-            .retain(|_, group| !group.tokens.values().is_empty() || !group.sequences.is_empty());
+        let members = self.group_names_with_members_owned();
+        // Sequence state alone only matters while the group still has members; a
+        // memberless group with no tokens left is forgotten.
+        self.group_metadata.retain(|name, group| {
+            !group.tokens.values().is_empty()
+                || (!group.sequences.is_empty() && members.contains(name.as_str()))
+        });
         changed
+    }
+
+    fn group_names_with_members_owned(&self) -> std::collections::HashSet<String> {
+        self.workspaces
+            .iter()
+            .filter_map(|workspace| workspace.group.clone())
+            .collect()
+    }
+
+    /// Drops the metadata of groups that no workspace belongs to anymore, so the
+    /// per-server group limit counts live groups only.
+    pub(crate) fn forget_memberless_group_metadata(&mut self) {
+        let members = self.group_names_with_members_owned();
+        self.group_metadata
+            .retain(|name, _| members.contains(name.as_str()));
     }
 
     pub(crate) fn expire_metadata_tokens(
@@ -1853,10 +1873,8 @@ impl AppState {
         let suppress_active_tab_notifications =
             active_tab_suppresses_notifications(is_active_tab, self.outer_terminal_focus);
         let busy = |state: AgentState| matches!(state, AgentState::Working | AgentState::Blocked);
-        if busy(change.previous_state) || busy(change.state) {
-            if let Some(workspace) = self.workspaces.get_mut(ws_idx) {
-                workspace.last_busy_at = Some(std::time::SystemTime::now());
-            }
+        if let Some(workspace) = self.workspaces.get_mut(ws_idx) {
+            workspace.note_pane_busy(pane_id, busy(change.state), busy(change.previous_state));
         }
         let pane = self.workspaces[ws_idx]
             .tabs

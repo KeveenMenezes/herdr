@@ -807,7 +807,7 @@ A workspace can belong to one named group. `workspace.set_group` sets it, and `"
 {"id":"req_6","method":"group.list","params":{}}
 ```
 
-`group.report_metadata` follows the workspace token contract above (sources, `seq`, `ttl_ms`, and key limits), keyed by group name. Tokens are kept even while the group has no members, for at most 64 groups. `group.list` returns each group with `workspace_ids` in workspace order and its `tokens`. Group tokens are not restored after a server restart.
+`group.report_metadata` follows the workspace token contract above (sources, `seq`, `ttl_ms`, and key limits), keyed by group name. Tokens are kept even while the group has no members, for at most 64 groups; when a new group would pass that limit, Herdr first forgets the tokens of groups that no workspace belongs to. `group.list` returns each group with `workspace_ids` in workspace order and its `tokens`. Group tokens are not restored after a server restart.
 
 Presentation text is normalized before storage. Herdr trims surrounding whitespace, removes control characters, and caps `title`, `display_agent`, each state label, and token values at 80 characters. Empty normalized token values clear that key.
 

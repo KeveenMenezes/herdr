@@ -177,6 +177,13 @@ pub(crate) const MAX_GROUP_NAME_CHARS: usize = 64;
 
 /// Trims a workspace group name and rejects empty, overlong or
 /// control-character names.
+/// Seconds since the Unix epoch, or `None` for times before it.
+pub(crate) fn unix_seconds(time: std::time::SystemTime) -> Option<u64> {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|elapsed| elapsed.as_secs())
+}
+
 pub(crate) fn normalize_group_name(raw: &str) -> Result<String, String> {
     let name = raw.trim();
     if name.is_empty() {
@@ -218,8 +225,9 @@ pub struct Workspace {
     /// Named group the workspace belongs to (set by `workspace.create` or
     /// `workspace.set_group`); clients gather a group's members together.
     pub group: Option<String>,
-    /// When an agent in this workspace was last working or blocked. Updated
-    /// on agent state changes, never during render.
+    /// When an agent in this workspace was last working or blocked (or when
+    /// the workspace was created). Updated on agent state changes, never
+    /// during render.
     pub(crate) last_busy_at: Option<std::time::SystemTime>,
     pub(crate) metadata_tokens: crate::metadata_tokens::MetadataTokens,
     pub(crate) metadata_token_sequences: HashMap<String, u64>,
@@ -290,7 +298,7 @@ impl Workspace {
             metadata_tokens: crate::metadata_tokens::MetadataTokens::default(),
             metadata_token_sequences: HashMap::new(),
             group: None,
-            last_busy_at: None,
+            last_busy_at: Some(std::time::SystemTime::now()),
             public_pane_numbers,
             next_public_pane_number: 2,
             next_public_tab_number: 2,
@@ -444,7 +452,7 @@ impl Workspace {
                 metadata_tokens: crate::metadata_tokens::MetadataTokens::default(),
                 metadata_token_sequences: HashMap::new(),
                 group: None,
-                last_busy_at: None,
+                last_busy_at: Some(std::time::SystemTime::now()),
                 public_pane_numbers,
                 next_public_pane_number: 2,
                 next_public_tab_number: 2,
@@ -1235,7 +1243,7 @@ impl Workspace {
             metadata_tokens: crate::metadata_tokens::MetadataTokens::default(),
             metadata_token_sequences: HashMap::new(),
             group: None,
-            last_busy_at: None,
+            last_busy_at: Some(std::time::SystemTime::now()),
             public_pane_numbers,
             next_public_pane_number: 2,
             next_public_tab_number: 2,

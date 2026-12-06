@@ -9,6 +9,7 @@ mod text_editing;
 
 pub(super) fn snapshot() -> ClientShellSnapshot {
     ClientShellSnapshot {
+        groups: Vec::new(),
         popup_position: Default::default(),
         boot_id: "boot-1".into(),
         revision: 1,
@@ -29,6 +30,8 @@ pub(super) fn snapshot() -> ClientShellSnapshot {
         agent_view_label: None,
         agent_order: Vec::new(),
         workspaces: vec![ClientShellWorkspace {
+            group: None,
+            idle_since: None,
             workspace_id: "ws_1".into(),
             active_tab_id: "tab_1".into(),
             new_workspace_cwd: "/repo".into(),

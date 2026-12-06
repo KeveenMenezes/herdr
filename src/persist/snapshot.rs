@@ -59,6 +59,9 @@ pub struct WorkspaceSnapshot {
     pub worktree_space: Option<crate::workspace::WorktreeSpaceMembership>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Unix seconds when an agent in the workspace was last working or blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_busy_unix: Option<u64>,
     #[serde(default)]
     pub public_pane_numbers: HashMap<u32, usize>,
     #[serde(default)]
@@ -167,6 +170,7 @@ impl From<LegacyWorkspaceSnapshot> for WorkspaceSnapshot {
         };
 
         Self {
+            last_busy_unix: None,
             id: None,
             custom_name: snap.custom_name,
             identity_cwd,
@@ -311,6 +315,7 @@ fn capture_workspace(
         identity_cwd,
         worktree_space: ws.worktree_space.clone(),
         group: ws.group.clone(),
+        last_busy_unix: ws.last_busy_at.and_then(crate::workspace::unix_seconds),
         public_pane_numbers: ws
             .public_pane_numbers
             .iter()
@@ -746,6 +751,7 @@ mod tests {
 
         let snap = SessionSnapshot {
             workspaces: vec![WorkspaceSnapshot {
+                last_busy_unix: Some(1_700_000_000),
                 group: Some("env".to_string()),
                 id: Some("wproj".to_string()),
                 custom_name: Some("pi-mono".to_string()),
@@ -784,6 +790,7 @@ mod tests {
         assert_eq!(restored.workspaces.len(), 1);
         assert_eq!(restored.workspaces[0].id.as_deref(), Some("wproj"));
         assert_eq!(restored.workspaces[0].group.as_deref(), Some("env"));
+        assert_eq!(restored.workspaces[0].last_busy_unix, Some(1_700_000_000));
         assert_eq!(
             restored.workspaces[0].custom_name.as_deref(),
             Some("pi-mono")
@@ -1453,6 +1460,7 @@ mod tests {
         let snap = SessionSnapshot {
             version: SNAPSHOT_VERSION,
             workspaces: vec![WorkspaceSnapshot {
+                last_busy_unix: None,
                 group: None,
                 id: Some("test-ws".to_string()),
                 custom_name: Some("fallback test".to_string()),

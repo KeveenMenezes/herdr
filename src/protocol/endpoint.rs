@@ -228,6 +228,7 @@ mod tests {
 
     fn snapshot() -> ClientShellSnapshot {
         ClientShellSnapshot {
+            groups: Vec::new(),
             popup_position: Default::default(),
             boot_id: "boot".into(),
             revision: 1,
@@ -301,6 +302,9 @@ mod tests {
             snapshot.workspaces[0].agent_status,
             crate::api::schema::AgentStatus::Unknown
         );
+        assert!(snapshot.groups.is_empty());
+        assert!(snapshot.workspaces[0].group.is_none());
+        assert!(snapshot.workspaces[0].idle_since.is_none());
     }
 
     #[test]

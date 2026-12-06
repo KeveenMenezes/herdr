@@ -94,6 +94,15 @@ pub(super) fn snapshot_with_completions(
                         label: worktree.repo_name,
                         is_linked_worktree: worktree.is_linked_worktree,
                     }),
+                idle_since: (!matches!(
+                    workspace.agent_status,
+                    crate::api::schema::AgentStatus::Working
+                        | crate::api::schema::AgentStatus::Blocked
+                ))
+                .then_some(state.last_busy_at)
+                .flatten()
+                .and_then(crate::workspace::unix_seconds),
+                group: workspace.group,
                 agent_status: workspace.agent_status,
             }
         })
@@ -269,6 +278,19 @@ pub(super) fn snapshot_with_completions(
         panes,
         agents,
         commands: app.client_shell_command_manifest(),
+        groups: app
+            .state
+            .group_metadata
+            .iter()
+            .filter_map(|(name, metadata)| {
+                let mut tokens = metadata.tokens.values().into_iter().collect::<Vec<_>>();
+                tokens.sort_by(|left, right| left.0.cmp(&right.0));
+                (!tokens.is_empty()).then(|| protocol::ClientShellGroup {
+                    name: name.clone(),
+                    tokens,
+                })
+            })
+            .collect(),
     };
     (shell, completions)
 }
@@ -721,6 +743,50 @@ mod tests {
             .terminal_runtimes
             .values()
             .all(|runtime| runtime.test_scroll_metrics_reads() == 1));
+    }
+
+    #[test]
+    fn snapshot_projects_workspace_groups_and_idle_time() {
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = crate::app::App::new(
+            &crate::config::Config::default(),
+            crate::app::AppPolicy::TEST,
+            None,
+            api_rx,
+            crate::api::EventHub::default(),
+        );
+        let mut grouped = crate::workspace::Workspace::test_new("grouped");
+        grouped.group = Some("env".into());
+        grouped.last_busy_at =
+            Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000));
+        let mut loose = crate::workspace::Workspace::test_new("loose");
+        loose.last_busy_at = None;
+        app.state.workspaces = vec![grouped, loose];
+        app.state.active = Some(0);
+        let mut metadata = crate::app::state::GroupMetadata::default();
+        metadata.tokens.patch(
+            std::collections::HashMap::from([("wip".to_string(), Some("2/3".to_string()))]),
+            None,
+            std::time::Instant::now(),
+        );
+        app.state.group_metadata.insert("env".into(), metadata);
+        app.state
+            .group_metadata
+            .insert("empty".into(), crate::app::state::GroupMetadata::default());
+
+        let snapshot = snapshot(&app, "boot", 7, None, None);
+
+        assert_eq!(snapshot.workspaces[0].group.as_deref(), Some("env"));
+        assert_eq!(snapshot.workspaces[0].idle_since, Some(1_700_000_000));
+        assert!(snapshot.workspaces[1].group.is_none());
+        assert!(snapshot.workspaces[1].idle_since.is_none());
+        assert_eq!(
+            snapshot.groups,
+            vec![protocol::ClientShellGroup {
+                name: "env".into(),
+                tokens: vec![("wip".into(), "2/3".into())],
+            }]
+        );
     }
 
     #[test]

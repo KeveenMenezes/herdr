@@ -32,6 +32,12 @@ impl ClientShellState {
                 outcome.resize = true;
                 self.persist_chrome_preferences(outcome);
             }
+            crate::input::KeybindMatch::Action(crate::input::KeybindAction::ToggleSidebarFocus) => {
+                self.sidebar_focus = !self.sidebar_focus;
+                self.workspace_scroll = 0;
+                self.reveal_focused_workspace = true;
+                outcome.repaint = true;
+            }
             crate::input::KeybindMatch::Action(action) => {
                 if self.workspace_preview_action_blocked()
                     && matches!(

@@ -457,6 +457,8 @@ rows = [[
 
 `row_gap` controls the blank terminal rows between entries, independently for the Agent and Space panels. It defaults to `0`, which packs entries together; set it to `1` to restore the previous spacing. It does not add spacing between the content lines declared in `rows`. Consecutive indented worktree children remain packed as one Space group.
 
+Bind `[keys] toggle_sidebar_focus` (unset by default) to switch the Spaces list into focus mode: it shows only the spaces with a blocked agent, an agent that finished and was not seen yet, or a non-empty `$needs_you` workspace token, plus the focused space. The section title reads `spaces · focus`, the compact sidebar and workspace navigation follow the same list, and the mode belongs to the client and is not saved. Scripts can toggle it with `client.action.invoke`.
+
 Override the complete Agent layout for a known agent under `rows_by_agent`:
 
 ```toml

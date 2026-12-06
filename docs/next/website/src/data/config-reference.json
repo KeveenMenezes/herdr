@@ -866,6 +866,12 @@
           "description": "Toggle sidebar collapse."
         },
         {
+          "key": "keys.toggle_sidebar_focus",
+          "type": "keybinding",
+          "default": "unset",
+          "description": "Toggle the sidebar focus mode: the Spaces list shows only spaces with a blocked agent, an agent that finished and was not seen yet, or a non-empty $needs_you workspace token, plus the focused space. Per client and not saved. Unset by default."
+        },
+        {
           "key": "keys.indexed.tabs",
           "type": "string",
           "default": "unset",

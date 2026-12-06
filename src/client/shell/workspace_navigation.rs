@@ -108,7 +108,9 @@ impl ClientShellState {
             let Some(snapshot) = endpoint.snapshot.as_deref() else {
                 continue;
             };
-            let entries = if self.sidebar_collapsed && !mobile && surface_available {
+            let entries = if self.sidebar_focus && !mobile {
+                render::sidebar_workspace_entries(snapshot, &empty_collapsed_groups, true)
+            } else if self.sidebar_collapsed && !mobile && surface_available {
                 snapshot
                     .workspaces
                     .iter()

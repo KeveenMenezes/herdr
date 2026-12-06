@@ -365,7 +365,7 @@ Set or clear the foreground client's outer terminal window title:
 
 Run a built-in keybinding action on the foreground client, as if its key was pressed. `action` is
 the action name under `[keys]`, such as `copy_mode`, `detach`, `settings`, `help`, `goto`,
-`resize_mode` or `toggle_sidebar`:
+`resize_mode`, `toggle_sidebar` or `toggle_sidebar_focus`:
 
 ```json
 {"id":"req_copy","method":"client.action.invoke","params":{"action":"copy_mode"}}

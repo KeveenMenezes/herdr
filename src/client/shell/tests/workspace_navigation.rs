@@ -1026,3 +1026,136 @@ fn kitty_ctrl_bracket_cancels_a_blocked_foreign_preview() {
     assert_ne!(state.mode, ClientShellMode::Navigate);
     assert!(state.navigate_workspace_id.is_none());
 }
+
+/// ws_1 focused, ws_2 blocked, ws_3 empty needs_you, ws_4 needs_you=ready, ws_5 agent finished
+/// unseen (the client only calls it done after it saw the agent working).
+fn focus_mode_state() -> ClientShellState {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut working = focus_mode_workspaces();
+    working.agents[0].agent_status = AgentStatus::Working;
+    state.set_snapshot(Box::new(working));
+    let mut done = focus_mode_workspaces();
+    done.revision = 2;
+    done.agents[0].state_change_seq = 2;
+    state.set_snapshot(Box::new(done));
+    state.set_pane_surface(surface());
+    state
+}
+
+fn focus_mode_workspaces() -> ClientShellSnapshot {
+    let mut projected = workspaces(5);
+    projected.workspaces[1].agent_status = AgentStatus::Blocked;
+    projected.workspaces[3].tokens = vec![("needs_you".into(), "ready".into())];
+    projected.workspaces[2].tokens = vec![("needs_you".into(), String::new())];
+    projected.agents = vec![ClientShellAgent {
+        pane_id: "pane_5".into(),
+        workspace_id: "ws_5".into(),
+        tab_id: "tab_5".into(),
+        name: None,
+        display_agent: None,
+        agent: Some("claude".into()),
+        title: None,
+        terminal_title: None,
+        terminal_title_stripped: None,
+        agent_status: AgentStatus::Done,
+        state_change_seq: 1,
+        state_labels: Vec::new(),
+        tokens: Vec::new(),
+        focused: false,
+    }];
+    projected
+}
+
+fn local_workspace_hits(state: &ClientShellState) -> Vec<String> {
+    state
+        .hits
+        .workspaces
+        .iter()
+        .map(|hit| hit.workspace_id.clone())
+        .collect()
+}
+
+#[test]
+fn sidebar_focus_mode_lists_only_spaces_that_need_you_plus_the_focused_one() {
+    for collapsed in [false, true] {
+        let mut state = focus_mode_state();
+        state.sidebar_collapsed = collapsed;
+        state.compose(100, 28).unwrap();
+        assert_eq!(
+            local_workspace_hits(&state).len(),
+            5,
+            "collapsed={collapsed}"
+        );
+
+        let outcome =
+            state.invoke_action_on_request(crate::input::KeybindAction::ToggleSidebarFocus);
+        assert!(outcome.repaint);
+        assert!(state.sidebar_focus);
+        let frame = state.compose(100, 28).unwrap();
+        assert_eq!(
+            local_workspace_hits(&state),
+            ["ws_1", "ws_2", "ws_4", "ws_5"],
+            "collapsed={collapsed}"
+        );
+        if !collapsed {
+            assert!(frame_rows(&frame)[0].contains("spaces · focus"));
+        }
+
+        state.invoke_action_on_request(crate::input::KeybindAction::ToggleSidebarFocus);
+        assert!(!state.sidebar_focus);
+        state.compose(100, 28).unwrap();
+        assert_eq!(
+            local_workspace_hits(&state).len(),
+            5,
+            "collapsed={collapsed}"
+        );
+    }
+}
+
+#[test]
+fn sidebar_focus_mode_says_so_when_nothing_needs_you() {
+    let mut projected = workspaces(2);
+    projected.workspaces[0].focused = false;
+    projected.focused_workspace_id = None;
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    state.invoke_action_on_request(crate::input::KeybindAction::ToggleSidebarFocus);
+    let frame = state.compose(100, 28).unwrap();
+    assert!(local_workspace_hits(&state).is_empty());
+    assert!(frame_rows(&frame)
+        .iter()
+        .any(|row| row.contains("nothing needs you")));
+}
+
+#[test]
+fn sidebar_focus_mode_navigation_skips_the_hidden_spaces() {
+    let mut state = focus_mode_state();
+    state.invoke_action_on_request(crate::input::KeybindAction::ToggleSidebarFocus);
+    state.compose(100, 28).unwrap();
+
+    let focused_by = |state: &mut ClientShellState, action| {
+        let outcome = state.invoke_action_on_request(action);
+        outcome.actions.iter().find_map(|action| match action {
+            ClientShellAction::Endpoint { request, .. } => match &request.method {
+                crate::api::schema::Method::WorkspaceFocus(target) => {
+                    Some(target.workspace_id.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::NextWorkspace).as_deref(),
+        Some("ws_2")
+    );
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::SwitchWorkspace(2)).as_deref(),
+        Some("ws_4")
+    );
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::SwitchWorkspace(3)).as_deref(),
+        Some("ws_5")
+    );
+}

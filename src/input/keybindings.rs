@@ -65,6 +65,7 @@ pub(crate) enum KeybindAction {
     ResizePaneUp,
     ResizePaneRight,
     ToggleSidebar,
+    ToggleSidebarFocus,
     CyclePaneNext,
     CyclePanePrevious,
     LastPane,
@@ -129,6 +130,7 @@ impl KeybindAction {
             "resize_pane_up" => Self::ResizePaneUp,
             "resize_pane_right" => Self::ResizePaneRight,
             "toggle_sidebar" => Self::ToggleSidebar,
+            "toggle_sidebar_focus" => Self::ToggleSidebarFocus,
             "reload_config" => Self::ReloadConfig,
             "open_notification_target" => Self::OpenNotificationTarget,
             "detach" => Self::Detach,
@@ -217,6 +219,10 @@ pub(crate) fn resolve_non_indexed_action(
         (&keybinds.resize_pane_up, KeybindAction::ResizePaneUp),
         (&keybinds.resize_pane_right, KeybindAction::ResizePaneRight),
         (&keybinds.toggle_sidebar, KeybindAction::ToggleSidebar),
+        (
+            &keybinds.toggle_sidebar_focus,
+            KeybindAction::ToggleSidebarFocus,
+        ),
         (&keybinds.reload_config, KeybindAction::ReloadConfig),
         (
             &keybinds.open_notification_target,
@@ -423,6 +429,22 @@ mod tests {
                 Some(KeybindMatch::Action(resolved)) if resolved == action
             ));
         }
+    }
+
+    #[test]
+    fn toggle_sidebar_focus_is_unbound_by_default_and_configurable() {
+        let defaults = crate::config::Config::default().keybinds();
+        assert!(defaults.toggle_sidebar_focus.bindings.is_empty());
+        let config: crate::config::Config =
+            toml::from_str("[keys]\ntoggle_sidebar_focus = \"prefix+shift+f\"").unwrap();
+        assert!(config.collect_diagnostics().is_empty());
+        assert!(matches!(
+            resolve_prefix_binding(
+                &config.keybinds(),
+                &TerminalKey::new(KeyCode::Char('F'), KeyModifiers::SHIFT)
+            ),
+            Some(KeybindMatch::Action(KeybindAction::ToggleSidebarFocus))
+        ));
     }
 
     #[test]

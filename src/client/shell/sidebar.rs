@@ -50,6 +50,7 @@ pub(crate) fn render_collapsed_sidebar(
     snapshot: &ClientShellSnapshot,
     config: &ClientShellConfig,
     selected_workspace_id: Option<&str>,
+    focus_mode: bool,
     hits: &mut ShellHitMap,
 ) {
     let palette = &config.palette;
@@ -57,9 +58,16 @@ pub(crate) fn render_collapsed_sidebar(
     let active_background = workspace_active_background(palette, selected_workspace_id.is_some());
     render_sidebar_background(buffer, area, palette);
     let (workspace_area, divider_y, detail_area) = collapsed_sidebar_sections(area);
-    for (index, workspace) in snapshot
-        .workspaces
-        .iter()
+    let visible = if focus_mode {
+        sidebar_workspace_entries(snapshot, &HashSet::new(), true)
+            .into_iter()
+            .map(|entry| &snapshot.workspaces[entry.index])
+            .collect::<Vec<_>>()
+    } else {
+        snapshot.workspaces.iter().collect()
+    };
+    for (index, workspace) in visible
+        .into_iter()
         .take(workspace_area.height as usize)
         .enumerate()
     {
@@ -220,13 +228,17 @@ pub(crate) fn render_sidebar(
         workspace_area.x,
         workspace_area.y,
         workspace_area.width,
-        " spaces",
+        if state.sidebar_focus {
+            " spaces · focus"
+        } else {
+            " spaces"
+        },
         Style::default()
             .fg(palette.overlay0)
             .add_modifier(Modifier::BOLD),
     );
 
-    let entries = workspace_entries(snapshot, state.collapsed_groups);
+    let entries = sidebar_workspace_entries(snapshot, state.collapsed_groups, state.sidebar_focus);
     let body = Rect::new(
         workspace_area.x,
         workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),
@@ -299,6 +311,16 @@ pub(crate) fn render_sidebar(
     let show_scrollbar = metrics.max_offset_from_bottom > 0 && body.width > 1;
     let content_width = body.width.saturating_sub(u16::from(show_scrollbar));
     let mut y = body.y;
+    if state.sidebar_focus && entries.is_empty() && !body.is_empty() {
+        put_text(
+            buffer,
+            body.x.saturating_add(1),
+            body.y,
+            body.width.saturating_sub(1),
+            "nothing needs you",
+            Style::default().fg(palette.overlay0),
+        );
+    }
     for (entry_position, entry) in entries.iter().enumerate().skip(*state.workspace_scroll) {
         let Some(workspace) = snapshot.workspaces.get(entry.index) else {
             continue;
@@ -453,6 +475,51 @@ pub(crate) fn render_sidebar(
         "«",
         Style::default().fg(palette.overlay0),
     );
+}
+
+/// Whether a workspace needs the user: an agent blocked or finished and not seen yet, or a
+/// non-empty `needs_you` workspace token.
+pub(crate) fn workspace_needs_you(
+    snapshot: &ClientShellSnapshot,
+    workspace: &crate::protocol::ClientShellWorkspace,
+) -> bool {
+    let attention = |status: crate::api::schema::AgentStatus| {
+        matches!(
+            status,
+            crate::api::schema::AgentStatus::Blocked | crate::api::schema::AgentStatus::Done
+        )
+    };
+    attention(workspace.agent_status)
+        || snapshot.agents.iter().any(|agent| {
+            agent.workspace_id == workspace.workspace_id && attention(agent.agent_status)
+        })
+        || workspace
+            .tokens
+            .iter()
+            .any(|(name, value)| name == "needs_you" && !value.trim().is_empty())
+}
+
+/// The Spaces list the sidebar shows. In focus mode it is flat and keeps only the workspaces
+/// that need the user, plus the focused one so the list never loses its reference.
+pub(crate) fn sidebar_workspace_entries(
+    snapshot: &ClientShellSnapshot,
+    collapsed_groups: &HashSet<String>,
+    focus_mode: bool,
+) -> Vec<WorkspaceEntry> {
+    if !focus_mode {
+        return workspace_entries(snapshot, collapsed_groups);
+    }
+    snapshot
+        .workspaces
+        .iter()
+        .enumerate()
+        .filter(|(_, workspace)| workspace.focused || workspace_needs_you(snapshot, workspace))
+        .map(|(index, _)| WorkspaceEntry {
+            index,
+            indented: false,
+            last_child: false,
+        })
+        .collect()
 }
 
 pub(crate) fn workspace_entries(

@@ -317,6 +317,7 @@ pub(crate) fn render_sidebar(
         .saturating_sub(metrics.offset_from_bottom);
     let show_scrollbar = metrics.max_offset_from_bottom > 0 && body.width > 1;
     let content_width = body.width.saturating_sub(u16::from(show_scrollbar));
+    let now_unix = unix_now();
     let mut y = body.y;
     if state.sidebar_focus && entries.is_empty() && !body.is_empty() {
         put_text(
@@ -363,6 +364,11 @@ pub(crate) fn render_sidebar(
             dragged,
             palette,
         );
+        if !(workspace.focused || selected || dragged)
+            && workspace_idle_dimmed(workspace, &config.spaces, now_unix)
+        {
+            buffer.set_style(rect, Style::default().add_modifier(Modifier::DIM));
+        }
         let group_toggle = (!state.sidebar_focus)
             .then(|| {
                 render_parent_group_toggle(
@@ -765,6 +771,25 @@ pub(in crate::client::shell) fn workspace_rows(
             suppress_git_details: indented,
         },
     )
+}
+
+pub(in crate::client::shell) fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// Whether `dim_idle_after` applies: the workspace reports when it was last busy and that was
+/// longer ago than the configured threshold. Focus and selection are checked by the caller.
+pub(in crate::client::shell) fn workspace_idle_dimmed(
+    workspace: &crate::protocol::ClientShellWorkspace,
+    config: &crate::config::SpacesSidebarConfig,
+    now_unix: u64,
+) -> bool {
+    let (Some(threshold), Some(idle_since)) = (config.dim_idle_after, workspace.idle_since) else {
+        return false;
+    };
+    now_unix.saturating_sub(idle_since) >= threshold.as_secs()
 }
 
 pub(in crate::client::shell) fn render_workspace_rows(

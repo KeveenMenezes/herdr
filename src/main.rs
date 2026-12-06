@@ -379,6 +379,8 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # [ui.sidebar.spaces]
 # Blank rows between space entries. Set to 1 to restore the previous spacing.
 # row_gap = 0
+# Dim spaces whose agents have not been working or blocked for this long (s, m, h, d; e.g. "1h30m").
+# dim_idle_after = "4h"
 # rows = [["state_icon", "workspace"], ["branch", "git_status"]]
 
 # Background notification popup delivery

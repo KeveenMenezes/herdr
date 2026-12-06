@@ -652,6 +652,9 @@ pub struct SpacesSidebarConfig {
     #[serde(deserialize_with = "deserialize_sidebar_rows")]
     pub rows: SpaceSidebarRows,
     pub row_gap: u16,
+    /// Dim a workspace row once no agent in it has been working or blocked for this long.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dim_idle_after: Option<super::ConfigDuration>,
 }
 
 impl Default for SpacesSidebarConfig {
@@ -662,6 +665,7 @@ impl Default for SpacesSidebarConfig {
                 vec![SpaceSidebarToken::Branch, SpaceSidebarToken::GitStatus],
             ],
             row_gap: DEFAULT_SIDEBAR_ROW_GAP,
+            dim_idle_after: None,
         }
     }
 }
@@ -676,6 +680,20 @@ pub struct SidebarConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spaces_accept_dim_idle_after_durations() {
+        let config: SidebarConfig = toml::from_str("[spaces]\ndim_idle_after = \"4h\"\n").unwrap();
+        assert_eq!(
+            config.spaces.dim_idle_after.map(|d| d.as_secs()),
+            Some(14_400)
+        );
+        assert!(SidebarConfig::default().spaces.dim_idle_after.is_none());
+        let error = toml::from_str::<SidebarConfig>("[spaces]\ndim_idle_after = \"4x\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("invalid duration"), "{error}");
+    }
 
     #[test]
     fn defaults_match_the_compact_agent_and_existing_space_layouts() {

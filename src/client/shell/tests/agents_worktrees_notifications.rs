@@ -1684,3 +1684,80 @@ fn semantic_notifications_use_client_policy_and_stable_navigation_targets() {
     assert!(state.visible_notification.is_none());
     assert_eq!(state.pending_notifications.len(), 1);
 }
+
+#[test]
+fn spaces_dim_idle_after_dims_only_long_idle_unfocused_workspaces() {
+    let now = super::super::sidebar::unix_now();
+    let mut projected = snapshot();
+    projected.workspaces[0].idle_since = Some(now.saturating_sub(10 * 3600));
+    let mut stale = projected.workspaces[0].clone();
+    stale.workspace_id = "ws_2".into();
+    stale.number = 2;
+    stale.label = "stale".into();
+    stale.focused = false;
+    stale.idle_since = Some(now.saturating_sub(5 * 3600));
+    let mut recent = stale.clone();
+    recent.workspace_id = "ws_3".into();
+    recent.number = 3;
+    recent.label = "recent".into();
+    recent.idle_since = Some(now.saturating_sub(3600));
+    let mut busy = stale.clone();
+    busy.workspace_id = "ws_4".into();
+    busy.number = 4;
+    busy.label = "busy".into();
+    busy.idle_since = None;
+    projected.workspaces.extend([stale, recent, busy]);
+
+    let mut config = Config::default();
+    config.ui.sidebar.spaces.dim_idle_after =
+        Some(crate::config::ConfigDuration::from_secs(4 * 3600));
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    let frame = state.compose(106, 30).expect("workspace sidebar frame");
+    let buffer = frame.to_ratatui_buffer().expect("workspace sidebar buffer");
+
+    for (workspace_id, label, dimmed) in [
+        ("ws_1", "client-shell", false),
+        ("ws_2", "stale", true),
+        ("ws_3", "recent", false),
+        ("ws_4", "busy", false),
+    ] {
+        let hit = state
+            .hits
+            .workspaces
+            .iter()
+            .find(|hit| hit.workspace_id == workspace_id)
+            .unwrap_or_else(|| panic!("{label} row should render"));
+        let (x, y) = cell_symbol_position(&frame, hit.rect, label);
+        let cell = buffer.cell((x, y)).expect("workspace label cell");
+        assert_eq!(
+            cell.modifier.contains(Modifier::DIM),
+            dimmed,
+            "{label} dim state at ({x},{y}): {cell:?}"
+        );
+    }
+}
+
+#[test]
+fn spaces_dim_idle_after_is_off_by_default() {
+    let mut projected = snapshot();
+    let mut stale = projected.workspaces[0].clone();
+    stale.workspace_id = "ws_2".into();
+    stale.label = "stale".into();
+    stale.focused = false;
+    stale.idle_since = Some(0);
+    projected.workspaces.push(stale);
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    let frame = state.compose(106, 30).expect("workspace sidebar frame");
+    let buffer = frame.to_ratatui_buffer().expect("workspace sidebar buffer");
+    let rect = state.hits.workspaces[1].rect;
+    let (x, y) = cell_symbol_position(&frame, rect, "stale");
+    assert!(!buffer
+        .cell((x, y))
+        .expect("workspace label cell")
+        .modifier
+        .contains(Modifier::DIM));
+}

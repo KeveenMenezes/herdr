@@ -401,6 +401,7 @@ pub(super) fn render_expanded(
         .saturating_sub(metrics.offset_from_bottom);
     let show_scrollbar = metrics.max_offset_from_bottom > 0 && body.width > 1;
     let content_width = body.width.saturating_sub(u16::from(show_scrollbar));
+    let now_unix = super::sidebar::unix_now();
     let mut y = body.y;
     for (row_index, row) in rows.iter().enumerate().skip(*state.workspace_scroll) {
         match row {
@@ -485,6 +486,11 @@ pub(super) fn render_expanded(
                     false,
                     palette,
                 );
+                if !(endpoint_active && workspace.focused || selected)
+                    && super::sidebar::workspace_idle_dimmed(workspace, &config.spaces, now_unix)
+                {
+                    buffer.set_style(rect, Style::default().add_modifier(Modifier::DIM));
+                }
                 if endpoint.status != ClientEndpointStatus::Online {
                     buffer.set_style(
                         rect,

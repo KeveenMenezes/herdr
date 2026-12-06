@@ -101,7 +101,7 @@ Raw socket method names use dot notation:
 | Notification | `notification.show` |
 | Client | `client.window_title.set`, `client.window_title.clear`, `client.action.invoke` |
 | Session | `session.snapshot` |
-| Workspace | `workspace.create`, `workspace.list`, `workspace.get`, `workspace.focus`, `workspace.rename`, `workspace.move`, `workspace.move_block`, `workspace.report_metadata`, `workspace.close` |
+| Workspace | `workspace.create`, `workspace.list`, `workspace.get`, `workspace.focus`, `workspace.rename`, `workspace.move`, `workspace.move_block`, `workspace.report_metadata`, `workspace.set_group`, `workspace.close` |
 | Worktree | `worktree.list`, `worktree.create`, `worktree.open`, `worktree.remove` |
 | Tab | `tab.create`, `tab.list`, `tab.get`, `tab.focus`, `tab.rename`, `tab.move`, `tab.close` |
 | Pane | `pane.split`, `pane.swap`, `pane.move`, `pane.move_to_edge`, `pane.zoom`, `pane.layout`, `pane.process_info`, `pane.neighbor`, `pane.edges`, `pane.focus_direction`, `pane.resize`, `pane.list`, `pane.current`, `pane.get`, `pane.rename`, `pane.send_text`, `pane.send_keys`, `pane.send_input`, `pane.read`, `pane.report_agent`, `pane.report_agent_session`, `pane.report_metadata`, `pane.clear_agent_authority`, `pane.release_agent`, `pane.close`, `pane.wait_for_output` |
@@ -796,6 +796,18 @@ Workspace tokens use the same contract:
 ```
 
 Workspace get/list responses expose the resulting `tokens` map, and Space sidebar rows can render values such as `$jj_status`. Changes and TTL expiry emit `workspace.metadata_updated` with the latest workspace snapshot. This metadata event is available to API subscribers but does not invoke plugin event hooks.
+
+### Workspace groups
+
+A workspace can belong to one named group. `workspace.set_group` sets it, and `"group": null` clears it; the response is the updated workspace. Group names are 1–64 characters after trimming and may not contain control characters. Workspace get/list responses expose `group`, and it is persisted with the session.
+
+```json
+{"id":"req_4","method":"workspace.set_group","params":{"workspace_id":"w1","group":"epic-env"}}
+{"id":"req_5","method":"group.report_metadata","params":{"group":"epic-env","source":"task","tokens":{"wip":"2/3","wip_over":null}}}
+{"id":"req_6","method":"group.list","params":{}}
+```
+
+`group.report_metadata` follows the workspace token contract above (sources, `seq`, `ttl_ms`, and key limits), keyed by group name. Tokens are kept even while the group has no members, for at most 64 groups. `group.list` returns each group with `workspace_ids` in workspace order and its `tokens`. Group tokens are not restored after a server restart.
 
 Presentation text is normalized before storage. Herdr trims surrounding whitespace, removes control characters, and caps `title`, `display_agent`, each state label, and token values at 80 characters. Empty normalized token values clear that key.
 

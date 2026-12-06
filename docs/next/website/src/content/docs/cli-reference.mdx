@@ -154,12 +154,15 @@ Use `default` as the session name when you need to stop the default session expl
 
 ```bash
 herdr workspace list
-herdr workspace create [--cwd PATH] [--label TEXT] [--env KEY=VALUE] [--focus] [--no-focus]
+herdr workspace create [--cwd PATH] [--label TEXT] [--env KEY=VALUE] [--group NAME] [--focus] [--no-focus]
 herdr workspace get <workspace_id>
 herdr workspace focus <workspace_id>
 herdr workspace rename <workspace_id> <label>
 herdr workspace report-metadata <workspace_id> --source ID [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]
+herdr workspace set-group <workspace_id> <NAME|--clear>
 herdr workspace close <workspace_id> [--group]
+herdr group list
+herdr group report-metadata <group> --source ID [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]
 ```
 
 Create a workspace without stealing focus:
@@ -169,6 +172,15 @@ herdr workspace create --cwd ~/project --label api --no-focus
 ```
 
 A workspace is a top-level project or work context. Creating one also creates its first tab and root pane. The JSON response exposes their IDs as `.result.workspace.workspace_id`, `.result.tab.tab_id`, and `.result.root_pane.pane_id`.
+
+A workspace can belong to one named group, for example the task or epic it serves. `--group NAME` puts a new workspace in a group (if joining fails, the new workspace is closed and the command fails), `workspace set-group` moves an existing one, and `--clear` takes it out. Group names are 1–64 characters, trimmed, with no control characters. Workspace get/list responses include `.group`, and the group survives server restarts and live handoff. This is separate from `workspace close --group`, which closes a worktree's linked workspaces.
+
+`group report-metadata` reports tokens for a group by name, with the same rules as `workspace report-metadata`; the group does not need members yet. `group list` prints every group with its member workspace IDs and current tokens:
+
+```bash
+herdr workspace create --cwd ~/tasks/api --label api --group epic-env --no-focus
+herdr group report-metadata epic-env --source task --token wip=2/3 --clear-token wip_over
+```
 
 ## Worktrees
 

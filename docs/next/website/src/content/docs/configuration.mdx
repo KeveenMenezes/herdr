@@ -346,7 +346,16 @@ Herdr emulates the terminals in its panes, so an `OSC 0`/`OSC 2` title written i
 window_title = "{hostname}: {workspace}"
 ```
 
-Tokens are `{hostname}`, `{workspace}`, `{tab}`, `{pane}` (the focused pane's manual name), and `{terminal_title}` (the focused pane's own terminal title with spinner frames stripped). Write `{{` and `}}` for literal braces. A token with no value renders empty.
+Tokens are `{hostname}`, `{workspace}`, `{tab}`, `{pane}` (the focused pane's manual name), `{terminal_title}` (the focused pane's own terminal title with spinner frames stripped), `{group}` (the active workspace's group), and `{$name}` (a token reported for the active workspace with `workspace report-metadata`). Write `{{` and `}}` for literal braces.
+
+Text between two tokens is a separator. When `{group}` or `{$name}` has no value, it disappears together with the separator before it. The other tokens keep their surrounding text even when empty, so existing templates render as before. Text before the first token and after the last one always stays:
+
+```toml
+[ui]
+window_title = "herdr · {group} · {workspace} · {$stage}"
+# "herdr · w3" outside a group and before any stage is reported
+# "herdr · env · w3 · build" once both have values
+```
 
 The title renders on the Herdr server, so `{hostname}` names the machine the panes run on, including when you attach with `herdr --remote` or run `herdr` over SSH. Set `window_title = ""` to leave the outer terminal title alone.
 
@@ -458,6 +467,15 @@ rows = [[
 `row_gap` controls the blank terminal rows between entries, independently for the Agent and Space panels. It defaults to `0`, which packs entries together; set it to `1` to restore the previous spacing. It does not add spacing between the content lines declared in `rows`. Consecutive indented worktree children remain packed as one Space group.
 
 Bind `[keys] toggle_sidebar_focus` (unset by default) to switch the Spaces list into focus mode: it shows only the spaces with a blocked agent, an agent that finished and was not seen yet, or a non-empty `$needs_you` workspace token, plus the focused space. The section title reads `spaces · focus`, the compact sidebar and workspace navigation follow the same list, and the mode belongs to the client and is not saved. Scripts can toggle it with `client.action.invoke`.
+
+`dim_idle_after` dims Space rows whose workspace has had no working or blocked agent for longer than the given time, so spaces you have left alone fade back. The focused and selected rows are never dimmed. Durations combine a number and a unit (`s`, `m`, `h`, `d`), for example `"90m"`, `"4h"`, or `"1h30m"`, up to `365d`. It is off by default:
+
+```toml
+[ui.sidebar.spaces]
+dim_idle_after = "4h"
+```
+
+Idle time is tracked by the server from agent state changes and survives restarts; a row picks up the dim on its next redraw after crossing the threshold.
 
 Override the complete Agent layout for a known agent under `rows_by_agent`:
 

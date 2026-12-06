@@ -20,7 +20,12 @@ pub(crate) enum ResolvedTokenKind {
     Agent(String),
     TerminalTitle(String),
     Branch(String),
-    GitStatus { ahead: usize, behind: usize },
+    GitStatus {
+        ahead: usize,
+        behind: usize,
+    },
+    /// Takes the width the rest of the line leaves, drawn with this character.
+    Fill(char),
     Custom(String),
 }
 
@@ -36,7 +41,7 @@ impl ResolvedTokenKind {
             | Self::TerminalTitle(value)
             | Self::Branch(value)
             | Self::Custom(value) => Some(value),
-            Self::StateIcon | Self::GitStatus { .. } => None,
+            Self::StateIcon | Self::GitStatus { .. } | Self::Fill(_) => None,
         }
     }
 }
@@ -103,6 +108,7 @@ pub(crate) fn agent_rows(
                         AgentSidebarToken::TerminalTitleStripped => context
                             .terminal_title_stripped
                             .map(|value| ResolvedTokenKind::TerminalTitle(value.to_string())),
+                        AgentSidebarToken::Fill(ch) => Some(ResolvedTokenKind::Fill(*ch)),
                         AgentSidebarToken::Custom(name) => context
                             .tokens
                             .get(name)
@@ -159,6 +165,7 @@ pub(crate) fn space_rows(
                             .filter(|(ahead, behind)| *ahead > 0 || *behind > 0)
                             .map(|(ahead, behind)| ResolvedTokenKind::GitStatus { ahead, behind }),
                         SpaceSidebarToken::GitStatus => None,
+                        SpaceSidebarToken::Fill(ch) => Some(ResolvedTokenKind::Fill(*ch)),
                         SpaceSidebarToken::Custom(name) => context
                             .tokens
                             .get(name)
@@ -178,7 +185,11 @@ pub(crate) fn space_rows(
 }
 
 pub(crate) fn separator(previous: &ResolvedToken, current: &ResolvedToken) -> &'static str {
-    if matches!(previous.kind, ResolvedTokenKind::StateIcon)
+    if matches!(previous.kind, ResolvedTokenKind::Fill(_))
+        || matches!(current.kind, ResolvedTokenKind::Fill(_))
+    {
+        ""
+    } else if matches!(previous.kind, ResolvedTokenKind::StateIcon)
         || matches!(current.kind, ResolvedTokenKind::GitStatus { .. })
     {
         " "
@@ -583,5 +594,94 @@ rows = [[{ token = "$load", rules = [{ lt = 50, hide = true }] }], ["workspace"]
                 "2 changes".into()
             ))]]
         );
+    }
+
+    fn row_text(
+        rows: &[ResolvedToken],
+        width: usize,
+    ) -> Vec<(String, Option<ratatui::style::Color>)> {
+        super::super::resolved_token_spans(
+            rows,
+            ("*", ratatui::style::Style::default()),
+            ratatui::style::Style::default(),
+            ratatui::style::Style::default(),
+            ratatui::style::Style::default(),
+            ratatui::style::Style::default(),
+            &super::super::Palette::catppuccin(),
+            width,
+        )
+        .into_iter()
+        .map(|span| (span.content.into_owned(), span.style.fg))
+        .collect()
+    }
+
+    fn joined(spans: &[(String, Option<ratatui::style::Color>)]) -> String {
+        spans.iter().map(|(text, _)| text.as_str()).collect()
+    }
+
+    #[test]
+    fn fill_pushes_the_rest_of_the_line_to_the_right_without_separators() {
+        let config: SpacesSidebarConfig = toml::from_str(
+            r##"rows = [["workspace", "fill", "$bar"], ["$a", { token = "fill", char = "─", fg = "#333" }, "$b"]]"##,
+        )
+        .unwrap();
+        let tokens = std::collections::HashMap::from([
+            ("bar".to_string(), "▰▱".to_string()),
+            ("a".to_string(), "x".to_string()),
+            ("b".to_string(), "y".to_string()),
+        ]);
+        let rows = space_rows(
+            &config,
+            SpaceTokenContext {
+                workspace: "ws",
+                branch: None,
+                state_text: "idle",
+                ahead_behind: None,
+                tokens: &tokens,
+                suppress_git_details: false,
+            },
+        );
+        assert_eq!(
+            rows[0][1],
+            ResolvedToken::unstyled(ResolvedTokenKind::Fill(' '))
+        );
+        assert_eq!(joined(&row_text(&rows[0], 10)), "ws      ▰▱");
+
+        let second = row_text(&rows[1], 6);
+        assert_eq!(joined(&second), "x────y");
+        assert_eq!(
+            second[1].1,
+            Some(ratatui::style::Color::Rgb(0x33, 0x33, 0x33))
+        );
+
+        // No room left: the fill shrinks to nothing and the text is truncated as before.
+        assert_eq!(
+            super::super::display_width(&joined(&row_text(&rows[0], 3))),
+            3
+        );
+        assert!(!joined(&row_text(&rows[0], 4)).contains("  "));
+    }
+
+    #[test]
+    fn several_fills_share_the_leftover_width() {
+        let rows = vec![
+            ResolvedToken::unstyled(ResolvedTokenKind::Custom("a".into())),
+            ResolvedToken::unstyled(ResolvedTokenKind::Fill('.')),
+            ResolvedToken::unstyled(ResolvedTokenKind::Custom("b".into())),
+            ResolvedToken::unstyled(ResolvedTokenKind::Fill('-')),
+            ResolvedToken::unstyled(ResolvedTokenKind::Custom("c".into())),
+        ];
+        assert_eq!(joined(&row_text(&rows, 8)), "a...b--c");
+    }
+
+    #[test]
+    fn fill_in_agent_rows_aligns_the_last_token_to_the_right_edge() {
+        let config: AgentsSidebarConfig =
+            toml::from_str(r##"rows = [["agent", "fill", "$ctx"]]"##).unwrap();
+        let mut entry = entry();
+        entry.tokens.insert("ctx".into(), "▰▰▱".into());
+        let rows = agent_rows(&config, context(&entry), "working");
+        let text = joined(&row_text(&rows[0], 12));
+        assert_eq!(text, "pi       ▰▰▱");
     }
 }

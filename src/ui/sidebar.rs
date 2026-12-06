@@ -212,15 +212,31 @@ pub(crate) fn resolved_token_spans(
         }
     }
 
+    let fill_indices = visible_indices
+        .iter()
+        .copied()
+        .filter(|index| matches!(resolved[*index].kind, ResolvedTokenKind::Fill(_)))
+        .collect::<Vec<_>>();
+    let used_width = separator_width + fixed_width + budgets.iter().sum::<usize>();
+    let fill_width = max_width.saturating_sub(used_width);
+    for (position, index) in fill_indices.iter().enumerate() {
+        // Several fills share the leftover width; the first ones take the remainder.
+        budgets[*index] = fill_width / fill_indices.len()
+            + usize::from(position < fill_width % fill_indices.len());
+    }
+
     let mut spans = Vec::new();
     for (position, index) in visible_indices.iter().copied().enumerate() {
         let token = &resolved[index];
         if position > 0 {
             let previous = &resolved[visible_indices[position - 1]];
-            spans.push(Span::styled(
-                tokens::separator(previous, token),
-                Style::default().fg(palette.overlay0),
-            ));
+            let separator = tokens::separator(previous, token);
+            if !separator.is_empty() {
+                spans.push(Span::styled(
+                    separator,
+                    Style::default().fg(palette.overlay0),
+                ));
+            }
         }
         match &token.kind {
             ResolvedTokenKind::StateIcon => spans.push(Span::styled(
@@ -260,6 +276,14 @@ pub(crate) fn resolved_token_spans(
                     spans.push(Span::styled(
                         format!("↓{behind}"),
                         apply_token_style(Style::default().fg(palette.red), token.style),
+                    ));
+                }
+            }
+            ResolvedTokenKind::Fill(ch) => {
+                if budgets[index] > 0 {
+                    spans.push(Span::styled(
+                        ch.to_string().repeat(budgets[index]),
+                        apply_token_style(Style::default().fg(palette.overlay0), token.style),
                     ));
                 }
             }

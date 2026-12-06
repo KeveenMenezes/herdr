@@ -115,6 +115,8 @@ pub enum AgentSidebarToken {
     Agent,
     TerminalTitle,
     TerminalTitleStripped,
+    /// Takes the width left on the line, drawn with this character, pushing what follows to the right.
+    Fill(char),
     Custom(String),
     Styled {
         token: Box<AgentSidebarToken>,
@@ -130,6 +132,8 @@ pub enum SpaceSidebarToken {
     Workspace,
     Branch,
     GitStatus,
+    /// Takes the width left on the line, drawn with this character, pushing what follows to the right.
+    Fill(char),
     Custom(String),
     Styled {
         token: Box<SpaceSidebarToken>,
@@ -139,6 +143,13 @@ pub enum SpaceSidebarToken {
 }
 
 impl AgentSidebarToken {
+    fn fill_char(&self) -> Option<char> {
+        match self {
+            Self::Fill(ch) => Some(*ch),
+            _ => None,
+        }
+    }
+
     pub(crate) fn style_for_value(&self, value: &str) -> Option<SidebarTokenStyle> {
         match self {
             Self::Styled { style, rules, .. } => rules::matching_style(rules, *style, value),
@@ -155,6 +166,13 @@ impl AgentSidebarToken {
 }
 
 impl SpaceSidebarToken {
+    fn fill_char(&self) -> Option<char> {
+        match self {
+            Self::Fill(ch) => Some(*ch),
+            _ => None,
+        }
+    }
+
     pub(crate) fn style_for_value(&self, value: &str) -> Option<SidebarTokenStyle> {
         match self {
             Self::Styled { style, rules, .. } => rules::matching_style(rules, *style, value),
@@ -182,6 +200,8 @@ struct RawStyledSidebarToken {
     dim: Option<bool>,
     #[serde(default)]
     rules: Vec<SidebarTokenRule>,
+    #[serde(default)]
+    char: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -191,28 +211,66 @@ enum RawSidebarToken {
     Styled(RawStyledSidebarToken),
 }
 
+struct RawSidebarTokenParts {
+    name: String,
+    style: Option<SidebarTokenStyle>,
+    rules: Vec<SidebarTokenRule>,
+    fill_char: Option<char>,
+}
+
+const FILL_TOKEN: &str = "fill";
+const DEFAULT_FILL_CHAR: char = ' ';
+
+fn parse_fill_char(value: &str) -> Result<char, String> {
+    let mut chars = value.chars();
+    match (chars.next(), chars.next()) {
+        (Some(ch), None)
+            if !ch.is_control() && unicode_width::UnicodeWidthChar::width(ch) == Some(1) =>
+        {
+            Ok(ch)
+        }
+        _ => Err("sidebar fill char must be a single one-column character".into()),
+    }
+}
+
 impl RawSidebarToken {
-    fn parts(self) -> Result<(String, Option<SidebarTokenStyle>, Vec<SidebarTokenRule>), String> {
+    fn parts(self) -> Result<RawSidebarTokenParts, String> {
         match self {
-            Self::Plain(token) => Ok((token, None, Vec::new())),
+            Self::Plain(token) => Ok(RawSidebarTokenParts {
+                name: token,
+                style: None,
+                rules: Vec::new(),
+                fill_char: None,
+            }),
             Self::Styled(token) => {
                 if token.rules.len() > 16 {
                     return Err("sidebar tokens may contain at most 16 rules".into());
                 }
                 if !token.rules.is_empty()
-                    && matches!(token.token.as_str(), "state_icon" | "git_status")
+                    && matches!(
+                        token.token.as_str(),
+                        "state_icon" | "git_status" | FILL_TOKEN
+                    )
                 {
                     return Err("sidebar rules require a text-valued token".into());
                 }
-                Ok((
-                    token.token,
-                    Some(SidebarTokenStyle {
+                let fill_char = match token.char.as_deref() {
+                    Some(_) if token.token != FILL_TOKEN => {
+                        return Err("sidebar char is only valid on the fill token".into());
+                    }
+                    Some(value) => Some(parse_fill_char(value)?),
+                    None => None,
+                };
+                Ok(RawSidebarTokenParts {
+                    name: token.token,
+                    style: Some(SidebarTokenStyle {
                         fg: token.fg,
                         bold: token.bold,
                         dim: token.dim,
                     }),
-                    token.rules,
-                ))
+                    rules: token.rules,
+                    fill_char,
+                })
             }
         }
     }
@@ -243,6 +301,7 @@ where
 
 fn serialize_styled_token<S>(
     name: String,
+    fill_char: Option<char>,
     style: SidebarTokenStyle,
     rules: &[SidebarTokenRule],
     serializer: S,
@@ -253,6 +312,9 @@ where
     use serde::ser::SerializeMap;
     let mut map = serializer.serialize_map(None)?;
     map.serialize_entry("token", &name)?;
+    if let Some(ch) = fill_char.filter(|ch| *ch != DEFAULT_FILL_CHAR) {
+        map.serialize_entry("char", &ch.to_string())?;
+    }
     if let Some(fg) = style.fg {
         map.serialize_entry("fg", &fg)?;
     }
@@ -279,6 +341,7 @@ fn agent_token_name(token: &AgentSidebarToken) -> String {
         AgentSidebarToken::Agent => "agent".into(),
         AgentSidebarToken::TerminalTitle => "terminal_title".into(),
         AgentSidebarToken::TerminalTitleStripped => "terminal_title_stripped".into(),
+        AgentSidebarToken::Fill(_) => FILL_TOKEN.into(),
         AgentSidebarToken::Custom(name) => format!("${name}"),
         AgentSidebarToken::Styled { token, .. } => agent_token_name(token),
     }
@@ -291,6 +354,7 @@ fn space_token_name(token: &SpaceSidebarToken) -> String {
         SpaceSidebarToken::Workspace => "workspace".into(),
         SpaceSidebarToken::Branch => "branch".into(),
         SpaceSidebarToken::GitStatus => "git_status".into(),
+        SpaceSidebarToken::Fill(_) => FILL_TOKEN.into(),
         SpaceSidebarToken::Custom(name) => format!("${name}"),
         SpaceSidebarToken::Styled { token, .. } => space_token_name(token),
     }
@@ -306,7 +370,20 @@ impl Serialize for AgentSidebarToken {
                 token,
                 style,
                 rules,
-            } => serialize_styled_token(agent_token_name(token), *style, rules, serializer),
+            } => serialize_styled_token(
+                agent_token_name(token),
+                token.fill_char(),
+                *style,
+                rules,
+                serializer,
+            ),
+            Self::Fill(ch) if *ch != DEFAULT_FILL_CHAR => serialize_styled_token(
+                FILL_TOKEN.into(),
+                Some(*ch),
+                SidebarTokenStyle::default(),
+                &[],
+                serializer,
+            ),
             token => serializer.serialize_str(&agent_token_name(token)),
         }
     }
@@ -323,7 +400,12 @@ impl<'de> Deserialize<'de> for AgentSidebarToken {
     where
         D: serde::Deserializer<'de>,
     {
-        let (value, style, rules) = RawSidebarToken::deserialize(deserializer)?
+        let RawSidebarTokenParts {
+            name: value,
+            style,
+            rules,
+            fill_char,
+        } = RawSidebarToken::deserialize(deserializer)?
             .parts()
             .map_err(serde::de::Error::custom)?;
         let token = parse_sidebar_token(
@@ -338,9 +420,14 @@ impl<'de> Deserialize<'de> for AgentSidebarToken {
                 ("agent", Self::Agent),
                 ("terminal_title", Self::TerminalTitle),
                 ("terminal_title_stripped", Self::TerminalTitleStripped),
+                (FILL_TOKEN, Self::Fill(DEFAULT_FILL_CHAR)),
             ],
         )
         .map_err(serde::de::Error::custom)?;
+        let token = match (token, fill_char) {
+            (Self::Fill(_), Some(ch)) => Self::Fill(ch),
+            (token, _) => token,
+        };
         Ok(style.map_or(token.clone(), |style| Self::Styled {
             token: Box::new(token),
             style,
@@ -359,7 +446,20 @@ impl Serialize for SpaceSidebarToken {
                 token,
                 style,
                 rules,
-            } => serialize_styled_token(space_token_name(token), *style, rules, serializer),
+            } => serialize_styled_token(
+                space_token_name(token),
+                token.fill_char(),
+                *style,
+                rules,
+                serializer,
+            ),
+            Self::Fill(ch) if *ch != DEFAULT_FILL_CHAR => serialize_styled_token(
+                FILL_TOKEN.into(),
+                Some(*ch),
+                SidebarTokenStyle::default(),
+                &[],
+                serializer,
+            ),
             token => serializer.serialize_str(&space_token_name(token)),
         }
     }
@@ -376,7 +476,12 @@ impl<'de> Deserialize<'de> for SpaceSidebarToken {
     where
         D: serde::Deserializer<'de>,
     {
-        let (value, style, rules) = RawSidebarToken::deserialize(deserializer)?
+        let RawSidebarTokenParts {
+            name: value,
+            style,
+            rules,
+            fill_char,
+        } = RawSidebarToken::deserialize(deserializer)?
             .parts()
             .map_err(serde::de::Error::custom)?;
         let token = parse_sidebar_token(
@@ -387,9 +492,14 @@ impl<'de> Deserialize<'de> for SpaceSidebarToken {
                 ("workspace", Self::Workspace),
                 ("branch", Self::Branch),
                 ("git_status", Self::GitStatus),
+                (FILL_TOKEN, Self::Fill(DEFAULT_FILL_CHAR)),
             ],
         )
         .map_err(serde::de::Error::custom)?;
+        let token = match (token, fill_char) {
+            (Self::Fill(_), Some(ch)) => Self::Fill(ch),
+            (token, _) => token,
+        };
         Ok(style.map_or(token.clone(), |style| Self::Styled {
             token: Box::new(token),
             style,
@@ -723,6 +833,45 @@ rows = [[{ token = "$status", rules = [{ contains = "error", bold = true }] }]]
             assert!(
                 toml::from_str::<crate::config::Config>(&input).is_err(),
                 "accepted key {key:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn fill_token_parses_round_trips_and_validates_its_char() {
+        let input = r##"
+[ui.sidebar.spaces]
+rows = [["workspace", "fill", { token = "fill", char = "─", fg = "#333" }, { token = "fill", bold = true }]]
+[ui.sidebar.agents]
+rows = [["agent", "fill", "$ctx"]]
+"##;
+        let config: crate::config::Config = toml::from_str(input).expect("fill config");
+        let row = &config.ui.sidebar.spaces.rows[0];
+        assert_eq!(row[1], SpaceSidebarToken::Fill(' '));
+        assert_eq!(row[2].parts().0, &SpaceSidebarToken::Fill('─'));
+        assert!(row[2].parts().1.fg.is_some());
+        assert_eq!(row[3].parts().0, &SpaceSidebarToken::Fill(' '));
+        assert_eq!(
+            config.ui.sidebar.agents.rows[0][1],
+            AgentSidebarToken::Fill(' ')
+        );
+
+        let encoded = toml::to_string(&config.ui.sidebar).expect("encode");
+        assert!(encoded.contains("char = \"─\""), "{encoded}");
+        let decoded: SidebarConfig = toml::from_str(&encoded).expect("decode");
+        assert_eq!(decoded, config.ui.sidebar);
+
+        for token in [
+            r##"{ token = "workspace", char = "─" }"##,
+            r##"{ token = "fill", char = "──" }"##,
+            r##"{ token = "fill", char = "" }"##,
+            r##"{ token = "fill", char = "界" }"##,
+            r##"{ token = "fill", rules = [{ equals = "x" }] }"##,
+        ] {
+            let input = format!("[ui.sidebar.spaces]\nrows = [[{token}]]\n");
+            assert!(
+                toml::from_str::<crate::config::Config>(&input).is_err(),
+                "{token} should be rejected"
             );
         }
     }

@@ -36,6 +36,12 @@ pub enum WindowTitleToken {
 }
 
 impl WindowTitleToken {
+    /// `{group}` and `{$name}` are often empty; when they are, they disappear
+    /// together with the separator before them.
+    fn is_optional(&self) -> bool {
+        matches!(self, Self::Group | Self::Metadata(_))
+    }
+
     fn parse(name: &str) -> Option<Self> {
         match name {
             "hostname" => Some(Self::Hostname),
@@ -122,6 +128,7 @@ impl WindowTitleTemplate {
         Ok((!parts.is_empty()).then_some(Self { parts }))
     }
 
+    #[cfg(test)]
     pub fn parts(&self) -> &[WindowTitlePart] {
         &self.parts
     }
@@ -134,8 +141,10 @@ impl WindowTitleTemplate {
 
     /// Renders the template, resolving each token with `resolve`.
     ///
-    /// A literal between two tokens is a separator, kept only when tokens on both sides
-    /// rendered something (the last separator before the next non-empty token wins). Text
+    /// A literal between two tokens is a separator. An empty `{group}` or `{$name}` drops
+    /// together with the separator before it (the last pending separator wins); the
+    /// other tokens always count as rendered, even when empty, so templates that only
+    /// use them render exactly as before. Text
     /// before the first token and after the last one always stays, so
     /// `herdr · {group} · {workspace} · {$stage}` renders `herdr · w3` outside a group
     /// and task, and `[{pane}]` still renders `[]`.
@@ -166,7 +175,10 @@ impl WindowTitleTemplate {
                 WindowTitlePart::Token(token) => {
                     value.clear();
                     resolve(token, &mut value);
-                    if value.is_empty() {
+                    // Only the optional tokens drop with their separator; the
+                    // original tokens keep their literal text even when empty, so
+                    // existing templates render exactly as before.
+                    if value.is_empty() && token.is_optional() {
                         continue;
                     }
                     if rendered_token {
@@ -275,7 +287,14 @@ mod tests {
         assert_eq!(render_with("[{pane}]", &[]), "[]");
         assert_eq!(
             render_with("{group}/{workspace}/{pane}", &[("group", "g")]),
-            "g"
+            "g//"
+        );
+        assert_eq!(
+            render_with(
+                "W={workspace}|P={pane}|O={terminal_title}",
+                &[("workspace", "w")]
+            ),
+            "W=w|P=|O="
         );
     }
 

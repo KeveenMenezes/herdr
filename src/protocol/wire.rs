@@ -952,7 +952,7 @@ pub struct ClientShellSnapshot {
     pub agents: Vec<ClientShellAgent>,
     pub commands: Vec<ClientShellCommand>,
     /// Workspace groups with reported metadata. Older snapshots omit it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub groups: Vec<ClientShellGroup>,
 }
 
@@ -1046,11 +1046,11 @@ pub struct ClientShellWorkspace {
     #[serde(deserialize_with = "deserialize_client_shell_agent_status")]
     pub agent_status: crate::api::schema::AgentStatus,
     /// Named group the workspace belongs to. Older snapshots omit it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub group: Option<String>,
     /// Unix seconds since no agent in the workspace has been working or
     /// blocked; absent while one is, and in older snapshots.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub idle_since: Option<u64>,
 }
 

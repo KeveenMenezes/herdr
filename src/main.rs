@@ -386,6 +386,15 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # dim_idle_after = "4h"
 # rows = [["state_icon", "workspace"], ["branch", "git_status"]]
 
+# Workspace groups (herdr workspace create --group NAME): members are listed together under a header.
+# Header tokens are group, fill, state_icon, and $name values from herdr group report-metadata.
+# [ui.sidebar.groups]
+# header = [{ token = "group", bold = true }, "fill", "state_icon"]
+# Blank rows around each group.
+# gap = 0
+# Collapse groups whose agents have not been working or blocked for this long (e.g. "8h").
+# auto_collapse_after = "8h"
+
 # Background notification popup delivery
 [ui.toast]
 # off = disable pop-up notifications

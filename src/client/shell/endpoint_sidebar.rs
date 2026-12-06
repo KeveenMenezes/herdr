@@ -318,7 +318,8 @@ pub(super) fn render_expanded(
                     .as_deref()
                     .and_then(|snapshot| {
                         let workspace = snapshot.workspaces.get(entry.index)?;
-                        Some(
+                        Some(super::sidebar::entry_height(
+                            entry,
                             super::sidebar::workspace_rows(
                                 workspace,
                                 super::sidebar::displayed_workspace_status(
@@ -329,10 +330,8 @@ pub(super) fn render_expanded(
                                 entry.indented,
                                 &config.spaces,
                             )
-                            .len()
-                            .max(1)
-                            .min(u16::MAX as usize) as u16,
-                        )
+                            .len(),
+                        ))
                     })
                     .unwrap_or(1)
             }
@@ -343,12 +342,12 @@ pub(super) fn render_expanded(
         .enumerate()
         .map(|(index, row)| match (row, rows.get(index + 1)) {
             (
-                Row::Workspace { endpoint, .. },
+                Row::Workspace { endpoint, entry },
                 Some(Row::Workspace {
                     endpoint: next_endpoint,
-                    entry,
+                    entry: next,
                 }),
-            ) if endpoint == next_endpoint => u16::from(!entry.indented) * config.spaces.row_gap,
+            ) if endpoint == next_endpoint => super::sidebar::entry_gap(entry, Some(next), config),
             _ => 0,
         })
         .collect::<Vec<_>>();
@@ -458,7 +457,7 @@ pub(super) fn render_expanded(
                     entry.indented,
                     &config.spaces,
                 );
-                let height = (tokens.len().max(1).min(u16::MAX as usize) as u16).min(body.height);
+                let height = super::sidebar::entry_height(entry, tokens.len()).min(body.height);
                 if y.saturating_add(height) > body.bottom() {
                     break;
                 }
@@ -469,27 +468,63 @@ pub(super) fn render_expanded(
                     rect.width.saturating_sub(2),
                     rect.height,
                 );
+                let (nested_rows, group_header) = super::sidebar::split_group_header(nested, entry);
+                let (rows_rect, _) = super::sidebar::split_group_header(rect, entry);
                 let endpoint_active = &endpoint.endpoint_id == state.active_endpoint_id;
                 let selected = state.selected_workspace_id.is_some_and(|target| {
                     target.matches(&endpoint.endpoint_id, &workspace.workspace_id)
                 });
-                super::sidebar::render_workspace_rows(
-                    buffer,
-                    nested,
-                    status,
-                    config.status_indicators,
-                    entry,
-                    tokens,
-                    endpoint_active && workspace.focused,
-                    selected,
-                    state.selected_workspace_id.is_some(),
-                    false,
-                    palette,
-                );
-                if !(endpoint_active && workspace.focused || selected)
-                    && super::sidebar::workspace_idle_dimmed(workspace, &config.spaces, now_unix)
-                {
-                    buffer.set_style(rect, Style::default().add_modifier(Modifier::DIM));
+                let focused =
+                    endpoint_active && super::sidebar::entry_focused(snapshot, entry, workspace);
+                let header_toggle =
+                    group_header
+                        .zip(entry.group.as_deref())
+                        .map(|(line, group)| {
+                            if selected || focused {
+                                let background = if selected {
+                                    super::sidebar::workspace_selection_background(palette)
+                                } else {
+                                    super::sidebar::workspace_active_background(
+                                        palette,
+                                        state.selected_workspace_id.is_some(),
+                                    )
+                                };
+                                buffer.set_style(line, Style::default().bg(background));
+                            }
+                            super::sidebar::render_group_header(
+                                buffer, line, snapshot, group, config,
+                            )
+                        });
+                let header_toggle =
+                    header_toggle.map(|(_, key)| (Rect::new(rect.x, rect.y, rect.width, 1), key));
+                let hit_rect = if entry.group_collapsed {
+                    rect
+                } else {
+                    rows_rect
+                };
+                if !entry.group_collapsed {
+                    super::sidebar::render_workspace_rows(
+                        buffer,
+                        nested_rows,
+                        status,
+                        config.status_indicators,
+                        entry,
+                        tokens,
+                        focused,
+                        selected,
+                        state.selected_workspace_id.is_some(),
+                        false,
+                        palette,
+                    );
+                    if !(focused || selected)
+                        && super::sidebar::workspace_idle_dimmed(
+                            workspace,
+                            &config.spaces,
+                            now_unix,
+                        )
+                    {
+                        buffer.set_style(rows_rect, Style::default().add_modifier(Modifier::DIM));
+                    }
                 }
                 if endpoint.status != ClientEndpointStatus::Online {
                     buffer.set_style(
@@ -499,16 +534,20 @@ pub(super) fn render_expanded(
                             .add_modifier(Modifier::DIM),
                     );
                 }
-                let group_toggle = super::sidebar::render_parent_group_toggle(
-                    buffer,
-                    rect,
-                    snapshot,
-                    entry.index,
-                    collapsed_groups,
-                    palette,
-                );
+                let group_toggle = header_toggle.or_else(|| {
+                    entry.group.is_none().then(|| {
+                        super::sidebar::render_parent_group_toggle(
+                            buffer,
+                            rows_rect,
+                            snapshot,
+                            entry.index,
+                            collapsed_groups,
+                            palette,
+                        )
+                    })?
+                });
                 hits.workspaces.push(WorkspaceHit {
-                    rect,
+                    rect: hit_rect,
                     endpoint_id: endpoint.endpoint_id.clone(),
                     workspace_id: workspace.workspace_id.clone(),
                     indented: entry.indented,

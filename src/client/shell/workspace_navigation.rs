@@ -96,6 +96,38 @@ impl ClientShellState {
         })
     }
 
+    /// Enter on a collapsed group's header opens the group and keeps navigating; the next
+    /// Enter goes to the selected member.
+    pub(super) fn open_selected_collapsed_group(&mut self, outcome: &mut ClientShellInput) -> bool {
+        let Some(target) = self.navigate_workspace_id.clone() else {
+            return false;
+        };
+        let Some(snapshot) = self.endpoint_snapshot(&target.endpoint_id) else {
+            return false;
+        };
+        let collapsed = self.effective_collapsed_groups(&target.endpoint_id);
+        let Some(group) = render::workspace_entries(snapshot, &collapsed)
+            .into_iter()
+            .find(|entry| {
+                entry.group_collapsed
+                    && snapshot
+                        .workspaces
+                        .get(entry.index)
+                        .is_some_and(|workspace| workspace.workspace_id == target.workspace_id)
+            })
+            .and_then(|entry| entry.group)
+        else {
+            return false;
+        };
+        self.toggle_collapsed_group(
+            &target.endpoint_id,
+            render::sidebar::group_collapse_key(&group),
+        );
+        self.persist_chrome_preferences(outcome);
+        outcome.repaint = true;
+        true
+    }
+
     pub(super) fn move_navigate_workspace(&mut self, delta: isize) {
         let mobile = self.mobile_layout_active();
         let surface_available = self.snapshot.is_some() && self.pane_surface.is_some();
@@ -117,18 +149,16 @@ impl ClientShellState {
                     .enumerate()
                     .map(|(index, _)| WorkspaceEntry {
                         index,
-                        indented: false,
-                        last_child: false,
+                        ..WorkspaceEntry::default()
                     })
                     .collect()
             } else {
                 let collapsed_groups = if mobile && surface_available {
-                    &empty_collapsed_groups
+                    empty_collapsed_groups.clone()
                 } else {
-                    self.collapsed_groups_for_endpoint(&endpoint.endpoint_id)
-                        .unwrap_or(&empty_collapsed_groups)
+                    self.effective_collapsed_groups(&endpoint.endpoint_id)
                 };
-                render::workspace_entries(snapshot, collapsed_groups)
+                render::workspace_entries(snapshot, &collapsed_groups)
             };
             for entry in entries {
                 targets.push(WorkspaceNavigationTarget {

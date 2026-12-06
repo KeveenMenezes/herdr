@@ -788,6 +788,9 @@ impl ClientShellState {
 
         let (code, modifiers) = crate::config::normalize_key_combo((key.code, key.modifiers));
         if code == KeyCode::Enter && modifiers.is_empty() {
+            if self.open_selected_collapsed_group(outcome) {
+                return;
+            }
             self.accept_navigate_workspace(outcome);
             return;
         }

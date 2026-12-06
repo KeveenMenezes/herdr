@@ -23,6 +23,7 @@ pub(crate) struct ClientShellConfig {
     pub(super) hide_tab_bar_when_single_tab: bool,
     pub(super) rounded_tabs: bool,
     pub(super) spaces: SpacesSidebarConfig,
+    pub(super) groups: crate::config::GroupsSidebarConfig,
     pub(super) agents: crate::config::AgentsSidebarConfig,
     pub(super) agent_panel_sort: crate::config::AgentPanelSortConfig,
     pub(super) status_indicators: crate::config::StatusIndicatorStyle,
@@ -885,6 +886,9 @@ pub(crate) struct ClientShellState {
     pub(super) tab_press: Option<ClientTabPress>,
     pub(super) collapsed_groups: HashSet<String>,
     pub(super) remote_collapsed_groups: HashMap<ClientEndpointId, HashSet<String>>,
+    /// Named groups the user opened while `auto_collapse_after` had collapsed them, with the
+    /// quiet stretch they were opened in. The group collapses again after its next active spell.
+    pub(super) opened_groups: HashMap<ClientEndpointId, HashMap<String, u64>>,
     pub(super) workspace_scroll: usize,
     pub(super) agent_scroll: usize,
     pub(super) pending_agent_reveal: Option<(ClientEndpointId, String)>,
@@ -988,11 +992,17 @@ pub(super) fn release_notes_state(
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
 pub(super) struct WorkspaceEntry {
     pub(super) index: usize,
     pub(super) indented: bool,
     pub(super) last_child: bool,
+    /// The workspace group this entry belongs to, when it has one.
+    pub(super) group: Option<String>,
+    /// The group header line is drawn above this entry (the group's first member).
+    pub(super) group_header: bool,
+    /// The group is collapsed: only its header is drawn, standing for the first member.
+    pub(super) group_collapsed: bool,
 }
 
 impl ClientShellState {
@@ -1060,6 +1070,7 @@ impl ClientShellState {
             tab_press: None,
             collapsed_groups: preferences.collapsed_groups.into_iter().collect(),
             remote_collapsed_groups,
+            opened_groups: HashMap::new(),
             workspace_scroll: 0,
             agent_scroll: 0,
             pending_agent_reveal: None,
@@ -1174,7 +1185,92 @@ impl ClientShellState {
             .is_some_and(|groups| groups.contains(key))
     }
 
+    pub(super) fn endpoint_snapshot(
+        &self,
+        endpoint_id: &ClientEndpointId,
+    ) -> Option<&ClientShellSnapshot> {
+        self.endpoints
+            .iter()
+            .find(|endpoint| &endpoint.endpoint_id == endpoint_id)
+            .and_then(|endpoint| endpoint.snapshot.as_deref())
+            .or_else(|| {
+                (endpoint_id == &self.active_endpoint_id)
+                    .then_some(self.snapshot.as_deref())
+                    .flatten()
+            })
+    }
+
+    /// The collapsed keys to draw and navigate with for this endpoint, including the named
+    /// groups `auto_collapse_after` collapses.
+    pub(super) fn effective_collapsed_groups(
+        &self,
+        endpoint_id: &ClientEndpointId,
+    ) -> HashSet<String> {
+        let empty = HashSet::new();
+        let collapsed = self
+            .collapsed_groups_for_endpoint(endpoint_id)
+            .unwrap_or(&empty);
+        match self.endpoint_snapshot(endpoint_id) {
+            Some(snapshot) => render::effective_collapsed_groups(
+                snapshot,
+                collapsed,
+                self.opened_groups.get(endpoint_id),
+                &self.config.groups,
+                render::unix_now(),
+            ),
+            None => collapsed.clone(),
+        }
+    }
+
+    /// Effective collapsed keys of every endpoint, for the renderer.
+    pub(super) fn effective_collapsed_groups_by_endpoint(
+        &self,
+    ) -> (HashSet<String>, HashMap<ClientEndpointId, HashSet<String>>) {
+        let local = self.effective_collapsed_groups(&ClientEndpointId::Local);
+        let remote = self
+            .endpoints
+            .iter()
+            .filter(|endpoint| !endpoint.endpoint_id.is_local())
+            .map(|endpoint| {
+                (
+                    endpoint.endpoint_id.clone(),
+                    self.effective_collapsed_groups(&endpoint.endpoint_id),
+                )
+            })
+            .collect();
+        (local, remote)
+    }
+
     pub(super) fn toggle_collapsed_group(&mut self, endpoint_id: &ClientEndpointId, key: String) {
+        if let Some(group) = key.strip_prefix(render::GROUP_COLLAPSE_KEY_PREFIX) {
+            let collapsed_now = self.effective_collapsed_groups(endpoint_id).contains(&key);
+            let quiet_since = self.endpoint_snapshot(endpoint_id).and_then(|snapshot| {
+                render::group_quiet_since(snapshot, group, &self.config.groups, render::unix_now())
+            });
+            let groups = if endpoint_id.is_local() {
+                &mut self.collapsed_groups
+            } else {
+                self.remote_collapsed_groups
+                    .entry(endpoint_id.clone())
+                    .or_default()
+            };
+            let opened = self.opened_groups.entry(endpoint_id.clone()).or_default();
+            if collapsed_now {
+                groups.remove(&key);
+                match quiet_since {
+                    Some(quiet_since) => {
+                        opened.insert(key, quiet_since);
+                    }
+                    None => {
+                        opened.remove(&key);
+                    }
+                }
+            } else {
+                opened.remove(&key);
+                groups.insert(key);
+            }
+            return;
+        }
         let groups = if endpoint_id.is_local() {
             &mut self.collapsed_groups
         } else {
@@ -1191,14 +1287,12 @@ impl ClientShellState {
         &self,
         snapshot: &ClientShellSnapshot,
     ) -> Vec<WorkspaceEntry> {
-        let empty_collapsed_groups = HashSet::new();
         if self.mobile_layout_active() {
-            render::workspace_entries(snapshot, &empty_collapsed_groups)
+            render::workspace_entries(snapshot, &HashSet::new())
         } else {
             render::sidebar_workspace_entries(
                 snapshot,
-                self.collapsed_groups_for_endpoint(&self.active_endpoint_id)
-                    .unwrap_or(&empty_collapsed_groups),
+                &self.effective_collapsed_groups(&self.active_endpoint_id),
                 self.sidebar_focus,
             )
         }

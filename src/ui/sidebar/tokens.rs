@@ -1,6 +1,6 @@
 use crate::config::{
-    AgentSidebarToken, AgentsSidebarConfig, SidebarTokenStyle, SpaceSidebarToken,
-    SpacesSidebarConfig,
+    AgentSidebarToken, AgentsSidebarConfig, GroupSidebarToken, GroupsSidebarConfig,
+    SidebarTokenStyle, SpaceSidebarToken, SpacesSidebarConfig,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +200,42 @@ pub(crate) fn space_rows(
                 .iter()
                 .any(|token| !matches!(token.kind, ResolvedTokenKind::Fill(_)))
                 .then_some(resolved)
+        })
+        .collect()
+}
+
+/// Resolves the `[ui.sidebar.groups] header` line. The group name resolves as a workspace-like
+/// label so the renderer styles it with the header style; `$name` reads the group's tokens.
+pub(crate) fn group_header_row(
+    config: &GroupsSidebarConfig,
+    group: &str,
+    tokens: &std::collections::HashMap<String, String>,
+) -> Vec<ResolvedToken> {
+    config
+        .header
+        .iter()
+        .filter_map(|configured| {
+            let (token, style) = configured.parts();
+            let kind = match token {
+                GroupSidebarToken::StateIcon => Some(ResolvedTokenKind::StateIcon),
+                GroupSidebarToken::Group => Some(ResolvedTokenKind::Workspace(group.to_string())),
+                GroupSidebarToken::Fill(ch) => Some(ResolvedTokenKind::Fill(*ch)),
+                GroupSidebarToken::Custom(name) => tokens
+                    .get(name)
+                    .filter(|value| !value.is_empty())
+                    .cloned()
+                    .map(ResolvedTokenKind::Custom),
+                GroupSidebarToken::Styled { .. } => None,
+            }?;
+            let style = kind
+                .text_value()
+                .map_or(Some(style), |value| configured.style_for_value(value))?;
+            let kind = configured
+                .display()
+                .glyph
+                .clone()
+                .map_or(kind, ResolvedTokenKind::Glyph);
+            Some(ResolvedToken::new(kind, style))
         })
         .collect()
 }
@@ -810,5 +846,57 @@ rows = [[{ token = "$load", rules = [{ lt = 50, hide = true }] }], ["workspace"]
         entry.tokens.insert("mark".into(), String::new());
         let rows = agent_rows(&config, context(&entry), "working");
         assert_eq!(joined(&row_text(&rows[0], 20)), "pi");
+    }
+
+    #[test]
+    fn group_header_shows_name_rule_state_and_reported_tokens() {
+        let config: crate::config::SidebarConfig = toml::from_str(
+            r##"[groups]
+header = [
+  { token = "group", bold = true },
+  { token = "fill", char = "─", fg = "#333333" },
+  "state_icon",
+  "$wip",
+  { token = "$wip_over", fg = "#f44747" },
+]
+"##,
+        )
+        .unwrap();
+        let mut tokens = std::collections::HashMap::new();
+        tokens.insert("wip".to_string(), "2/3".to_string());
+        let row = group_header_row(&config.groups, "env", &tokens);
+        assert_eq!(joined(&row_text(&row, 14)), "env──────* 2/3");
+
+        tokens.clear();
+        tokens.insert("wip_over".to_string(), "4/3".to_string());
+        let row = group_header_row(&config.groups, "env", &tokens);
+        let spans = row_text(&row, 14);
+        assert_eq!(joined(&spans), "env──────* 4/3");
+        assert_eq!(
+            spans.last().and_then(|(_, fg)| *fg),
+            Some(ratatui::style::Color::Rgb(0xf4, 0x47, 0x47))
+        );
+    }
+
+    #[test]
+    fn group_header_drops_empty_group_tokens() {
+        let config: crate::config::GroupsSidebarConfig =
+            toml::from_str(r##"header = ["group", "$wip"]"##).unwrap();
+        let mut tokens = std::collections::HashMap::new();
+        tokens.insert("wip".to_string(), String::new());
+        assert_eq!(group_header_row(&config, "env", &tokens).len(), 1);
+    }
+
+    #[test]
+    fn group_header_draws_a_glyph_styled_by_the_real_value() {
+        let config: crate::config::GroupsSidebarConfig = toml::from_str(
+            r##"header = ["group", { token = "$wip_over", glyph = "! ", rules = [{ equals = "1", fg = "#f44747" }] }]"##,
+        )
+        .unwrap();
+        let mut tokens = std::collections::HashMap::new();
+        tokens.insert("wip_over".to_string(), "1".to_string());
+        let row = group_header_row(&config, "env", &tokens);
+        assert_eq!(row[1].kind, ResolvedTokenKind::Glyph("! ".into()));
+        assert!(row[1].style.fg.is_some());
     }
 }

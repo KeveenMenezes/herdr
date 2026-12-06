@@ -4,7 +4,9 @@ use ratatui::{
     widgets::{Paragraph, Widget},
 };
 
-fn workspace_selection_background(palette: &Palette) -> ratatui::style::Color {
+pub(in crate::client::shell) fn workspace_selection_background(
+    palette: &Palette,
+) -> ratatui::style::Color {
     if palette.selection_bg == ratatui::style::Color::Reset {
         palette.active_row_bg
     } else {
@@ -262,15 +264,16 @@ pub(crate) fn render_sidebar(
                 .workspaces
                 .get(entry.index)
                 .map(|workspace| {
-                    workspace_rows(
-                        workspace,
-                        displayed_workspace_status(snapshot, workspace, collapsed_groups),
-                        entry.indented,
-                        &config.spaces,
+                    entry_height(
+                        entry,
+                        workspace_rows(
+                            workspace,
+                            displayed_workspace_status(snapshot, workspace, collapsed_groups),
+                            entry.indented,
+                            &config.spaces,
+                        )
+                        .len(),
                     )
-                    .len()
-                    .max(1)
-                    .min(u16::MAX as usize) as u16
                 })
                 .unwrap_or(1)
         })
@@ -278,11 +281,7 @@ pub(crate) fn render_sidebar(
     let gaps = entries
         .iter()
         .enumerate()
-        .map(|(index, _)| {
-            entries
-                .get(index + 1)
-                .map_or(0, |next| u16::from(!next.indented) * config.spaces.row_gap)
-        })
+        .map(|(index, entry)| entry_gap(entry, entries.get(index + 1), config))
         .collect::<Vec<_>>();
     let mut metrics = super::scroll::list_scroll_metrics(
         &row_heights,
@@ -335,62 +334,79 @@ pub(crate) fn render_sidebar(
         };
         let status = displayed_workspace_status(snapshot, workspace, collapsed_groups);
         let rows = workspace_rows(workspace, status, entry.indented, &config.spaces);
-        let row_height = (rows.len().max(1).min(u16::MAX as usize) as u16).min(body.height);
+        let row_height = entry_height(entry, rows.len()).min(body.height);
         if y.saturating_add(row_height) > body.bottom() {
             break;
         }
         let rect = Rect::new(body.x, y, content_width, row_height);
+        let (rows_rect, group_header) = split_group_header(rect, entry);
         let selected = state.selected_workspace_id.is_some_and(|target| {
             target.matches(state.active_endpoint_id, &workspace.workspace_id)
         });
         let dragged = state.dragged_workspace_id == Some(workspace.workspace_id.as_str());
+        let focused = entry_focused(snapshot, entry, workspace);
+        let highlight = if entry.group_collapsed {
+            rect
+        } else {
+            rows_rect
+        };
+        let navigating = state.selected_workspace_id.is_some();
         if selected {
-            buffer.set_style(rect, Style::default().bg(palette.selection_bg));
+            buffer.set_style(
+                highlight,
+                Style::default().bg(workspace_selection_background(palette)),
+            );
         } else if dragged {
-            buffer.set_style(rect, Style::default().bg(palette.surface1));
-        } else if workspace.focused {
-            buffer.set_style(rect, Style::default().bg(palette.active_row_bg));
+            buffer.set_style(highlight, Style::default().bg(palette.surface1));
+        } else if focused {
+            buffer.set_style(
+                highlight,
+                Style::default().bg(workspace_active_background(palette, navigating)),
+            );
         }
-        render_workspace_rows(
-            buffer,
-            rect,
-            status,
-            config.status_indicators,
-            entry,
-            rows,
-            workspace.focused,
-            selected,
-            state.selected_workspace_id.is_some(),
-            dragged,
-            palette,
-        );
-        if !(workspace.focused || selected || dragged)
-            && workspace_idle_dimmed(workspace, &config.spaces, now_unix)
-        {
-            buffer.set_style(rect, Style::default().add_modifier(Modifier::DIM));
+        let header_toggle = group_header
+            .zip(entry.group.as_deref())
+            .map(|(line, group)| render_group_header(buffer, line, snapshot, group, config));
+        if !entry.group_collapsed {
+            render_workspace_rows(
+                buffer,
+                rows_rect,
+                status,
+                config.status_indicators,
+                entry,
+                rows,
+                focused,
+                selected,
+                navigating,
+                dragged,
+                palette,
+            );
+            if !(focused || selected || dragged)
+                && workspace_idle_dimmed(workspace, &config.spaces, now_unix)
+            {
+                buffer.set_style(rows_rect, Style::default().add_modifier(Modifier::DIM));
+            }
         }
-        let group_toggle = (!state.sidebar_focus)
-            .then(|| {
+        let group_toggle = header_toggle.or_else(|| {
+            (entry.group.is_none() && !state.sidebar_focus).then(|| {
                 render_parent_group_toggle(
                     buffer,
-                    rect,
+                    rows_rect,
                     snapshot,
                     entry.index,
                     collapsed_groups,
                     palette,
                 )
-            })
-            .flatten();
+            })?
+        });
         hits.workspaces.push(WorkspaceHit {
-            rect,
+            rect: highlight,
             endpoint_id: ClientEndpointId::Local,
             workspace_id: workspace.workspace_id.clone(),
             indented: entry.indented,
             group_toggle,
         });
-        let gap = entries
-            .get(entry_position + 1)
-            .map_or(0, |next| u16::from(!next.indented) * config.spaces.row_gap);
+        let gap = entry_gap(entry, entries.get(entry_position + 1), config);
         y = y.saturating_add(row_height + gap);
     }
 
@@ -533,8 +549,7 @@ pub(crate) fn sidebar_workspace_entries(
         .filter(|(_, workspace)| workspace.focused || workspace_needs_you(snapshot, workspace))
         .map(|(index, _)| WorkspaceEntry {
             index,
-            indented: false,
-            last_child: false,
+            ..WorkspaceEntry::default()
         })
         .collect()
 }
@@ -543,9 +558,14 @@ pub(crate) fn workspace_entries(
     snapshot: &ClientShellSnapshot,
     collapsed_groups: &HashSet<String>,
 ) -> Vec<WorkspaceEntry> {
+    // Workspaces in a named group are listed together under its header, at the position of the
+    // group's first member. Worktree nesting applies only to workspaces outside named groups.
+    let mut named = HashMap::<&str, Vec<usize>>::new();
     let mut members = HashMap::<&str, Vec<usize>>::new();
     for (index, workspace) in snapshot.workspaces.iter().enumerate() {
-        if let Some(worktree) = &workspace.worktree {
+        if let Some(group) = workspace.group.as_deref() {
+            named.entry(group).or_default().push(index);
+        } else if let Some(worktree) = &workspace.worktree {
             members.entry(&worktree.key).or_default().push(index);
         }
     }
@@ -567,8 +587,36 @@ pub(crate) fn workspace_entries(
         .map(|(key, _)| *key)
         .collect::<HashSet<_>>();
     let mut emitted = HashSet::<&str>::new();
+    let mut emitted_named = HashSet::<&str>::new();
     let mut entries = Vec::new();
     for (index, workspace) in snapshot.workspaces.iter().enumerate() {
+        if let Some(group) = workspace.group.as_deref() {
+            if !emitted_named.insert(group) {
+                continue;
+            }
+            let Some(group_members) = named.get(group) else {
+                continue;
+            };
+            if collapsed_groups.contains(&group_collapse_key(group)) {
+                entries.push(WorkspaceEntry {
+                    index,
+                    group: Some(group.to_string()),
+                    group_header: true,
+                    group_collapsed: true,
+                    ..WorkspaceEntry::default()
+                });
+                continue;
+            }
+            for (position, member) in group_members.iter().copied().enumerate() {
+                entries.push(WorkspaceEntry {
+                    index: member,
+                    group: Some(group.to_string()),
+                    group_header: position == 0,
+                    ..WorkspaceEntry::default()
+                });
+            }
+            continue;
+        }
         let Some(worktree) = workspace
             .worktree
             .as_ref()
@@ -576,8 +624,7 @@ pub(crate) fn workspace_entries(
         else {
             entries.push(WorkspaceEntry {
                 index,
-                indented: false,
-                last_child: false,
+                ..WorkspaceEntry::default()
             });
             continue;
         };
@@ -595,8 +642,7 @@ pub(crate) fn workspace_entries(
         }) {
             entries.push(WorkspaceEntry {
                 index: parent,
-                indented: false,
-                last_child: false,
+                ..WorkspaceEntry::default()
             });
         }
         if collapsed_groups.contains(&worktree.key) {
@@ -612,6 +658,7 @@ pub(crate) fn workspace_entries(
                     index: active,
                     indented: true,
                     last_child: true,
+                    ..WorkspaceEntry::default()
                 });
             }
             continue;
@@ -631,10 +678,196 @@ pub(crate) fn workspace_entries(
                 index: *child,
                 indented: true,
                 last_child: child_index + 1 == children.len(),
+                ..WorkspaceEntry::default()
             });
         }
     }
     entries
+}
+
+/// Collapsed-state key of a named workspace group. Worktree groups use their repository path,
+/// which never starts with this prefix.
+pub(in crate::client::shell) const GROUP_COLLAPSE_KEY_PREFIX: &str = "group:";
+
+pub(in crate::client::shell) fn group_collapse_key(group: &str) -> String {
+    format!("{GROUP_COLLAPSE_KEY_PREFIX}{group}")
+}
+
+fn group_member_needs_attention(workspace: &ClientShellWorkspace) -> bool {
+    use crate::api::schema::AgentStatus;
+    matches!(
+        workspace.agent_status,
+        AgentStatus::Working | AgentStatus::Blocked | AgentStatus::Done
+    ) || workspace
+        .tokens
+        .iter()
+        .any(|(name, value)| name == "needs_you" && !value.trim().is_empty())
+}
+
+/// When the group qualifies for `auto_collapse_after` right now, the start of its quiet stretch
+/// (the latest time any member was busy). Every member must report an idle time older than the
+/// threshold, and none may be working, blocked, done and unseen, or carry a `$needs_you` value.
+pub(in crate::client::shell) fn group_quiet_since(
+    snapshot: &ClientShellSnapshot,
+    group: &str,
+    config: &crate::config::GroupsSidebarConfig,
+    now_unix: u64,
+) -> Option<u64> {
+    let threshold = config.auto_collapse_after?.as_secs();
+    let mut latest = None;
+    for workspace in snapshot
+        .workspaces
+        .iter()
+        .filter(|workspace| workspace.group.as_deref() == Some(group))
+    {
+        if group_member_needs_attention(workspace) {
+            return None;
+        }
+        let idle_since = workspace.idle_since?;
+        if now_unix.saturating_sub(idle_since) < threshold {
+            return None;
+        }
+        latest = latest.max(Some(idle_since));
+    }
+    latest
+}
+
+/// The collapsed keys to draw with: the ones the user collapsed, plus the named groups that
+/// `auto_collapse_after` collapses, unless the user opened that group during the same quiet
+/// stretch (`opened` maps a group key to the stretch it was opened in).
+pub(in crate::client::shell) fn effective_collapsed_groups(
+    snapshot: &ClientShellSnapshot,
+    collapsed: &HashSet<String>,
+    opened: Option<&HashMap<String, u64>>,
+    config: &crate::config::GroupsSidebarConfig,
+    now_unix: u64,
+) -> HashSet<String> {
+    let mut effective = collapsed.clone();
+    if config.auto_collapse_after.is_none() {
+        return effective;
+    }
+    let mut seen = HashSet::new();
+    for group in snapshot
+        .workspaces
+        .iter()
+        .filter_map(|workspace| workspace.group.as_deref())
+    {
+        if !seen.insert(group) {
+            continue;
+        }
+        let Some(quiet_since) = group_quiet_since(snapshot, group, config, now_unix) else {
+            continue;
+        };
+        let key = group_collapse_key(group);
+        if opened.and_then(|opened| opened.get(&key)) != Some(&quiet_since) {
+            effective.insert(key);
+        }
+    }
+    effective
+}
+
+/// Lines an entry takes: the group header, then the workspace rows unless the group is collapsed.
+pub(in crate::client::shell) fn entry_height(entry: &WorkspaceEntry, workspace_rows: usize) -> u16 {
+    let header = u16::from(entry.group_header);
+    if entry.group_collapsed {
+        return header;
+    }
+    header.saturating_add(workspace_rows.max(1).min(u16::MAX as usize) as u16)
+}
+
+/// Blank lines after `entry`: `groups.gap` where a group starts or ends (at least the row gap),
+/// otherwise the spaces row gap before a top-level entry.
+pub(in crate::client::shell) fn entry_gap(
+    entry: &WorkspaceEntry,
+    next: Option<&WorkspaceEntry>,
+    config: &ClientShellConfig,
+) -> u16 {
+    let Some(next) = next else {
+        return 0;
+    };
+    let row_gap = u16::from(!next.indented) * config.spaces.row_gap;
+    if next.group_header || (entry.group.is_some() && next.group.is_none()) {
+        config.groups.gap.max(row_gap)
+    } else {
+        row_gap
+    }
+}
+
+/// Splits an entry's rect into the workspace rows and, for a group's first member, the header
+/// line above them. A collapsed group is the header alone.
+pub(in crate::client::shell) fn split_group_header(
+    rect: Rect,
+    entry: &WorkspaceEntry,
+) -> (Rect, Option<Rect>) {
+    if !entry.group_header || rect.height == 0 {
+        return (rect, None);
+    }
+    let header = Rect::new(rect.x, rect.y, rect.width, 1);
+    let rows = Rect::new(
+        rect.x,
+        rect.y.saturating_add(1),
+        rect.width,
+        rect.height.saturating_sub(1),
+    );
+    (rows, Some(header))
+}
+
+/// Whether the entry shows as focused: its workspace, or any member of a collapsed group.
+pub(in crate::client::shell) fn entry_focused(
+    snapshot: &ClientShellSnapshot,
+    entry: &WorkspaceEntry,
+    workspace: &ClientShellWorkspace,
+) -> bool {
+    if !entry.group_collapsed {
+        return workspace.focused;
+    }
+    snapshot.workspaces.iter().any(|member| {
+        member.focused
+            && member.group.is_some()
+            && member.group.as_deref() == entry.group.as_deref()
+    })
+}
+
+/// Draws the group header line and returns the rect that toggles the group with its key.
+pub(in crate::client::shell) fn render_group_header(
+    buffer: &mut Buffer,
+    line: Rect,
+    snapshot: &ClientShellSnapshot,
+    group: &str,
+    config: &ClientShellConfig,
+) -> (Rect, String) {
+    let palette = &config.palette;
+    let status = snapshot
+        .workspaces
+        .iter()
+        .filter(|workspace| workspace.group.as_deref() == Some(group))
+        .map(|workspace| workspace.agent_status)
+        .max_by_key(|status| status_priority(*status))
+        .unwrap_or(crate::api::schema::AgentStatus::Idle);
+    let tokens = snapshot
+        .groups
+        .iter()
+        .find(|candidate| candidate.name == group)
+        .map(|candidate| candidate.tokens.iter().cloned().collect::<HashMap<_, _>>())
+        .unwrap_or_default();
+    let row = crate::ui::sidebar_group_header_row(&config.groups, group, &tokens);
+    let x = line.x.saturating_add(1);
+    let width = line.right().saturating_sub(1).saturating_sub(x);
+    let spans = crate::ui::resolved_token_spans(
+        &row,
+        (
+            status_icon(status, config.status_indicators),
+            Style::default().fg(status_color(status, palette)),
+        ),
+        Style::default().fg(status_color(status, palette)),
+        Style::default().fg(palette.text),
+        Style::default().fg(palette.overlay0),
+        Style::default().fg(palette.overlay1),
+        palette,
+        width as usize,
+    );
+    Paragraph::new(Line::from(spans)).render(Rect::new(x, line.y, width, 1), buffer);
+    (line, group_collapse_key(group))
 }
 
 fn parent_group_key(snapshot: &ClientShellSnapshot, index: usize) -> Option<String> {

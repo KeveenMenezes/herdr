@@ -1,0 +1,276 @@
+use super::*;
+use crate::protocol::ClientShellGroup;
+
+fn member(id: &str, number: usize, label: &str, group: Option<&str>) -> ClientShellWorkspace {
+    let mut workspace = snapshot().workspaces.remove(0);
+    workspace.workspace_id = id.into();
+    workspace.number = number;
+    workspace.label = label.into();
+    workspace.branch = None;
+    workspace.focused = id == "ws_1";
+    workspace.group = group.map(str::to_string);
+    workspace
+}
+
+/// ws_1 alone, then env (ws_2, ws_4) at ws_2's position, ws_3 alone, web (ws_5).
+fn grouped_snapshot() -> ClientShellSnapshot {
+    let mut projected = snapshot();
+    projected.workspaces = vec![
+        member("ws_1", 1, "solo", None),
+        member("ws_2", 2, "task-a", Some("env")),
+        member("ws_3", 3, "loose", None),
+        member("ws_4", 4, "task-b", Some("env")),
+        member("ws_5", 5, "site", Some("web")),
+    ];
+    projected.groups = vec![ClientShellGroup {
+        name: "env".into(),
+        tokens: vec![("wip".into(), "2/3".into())],
+    }];
+    projected
+}
+
+fn groups_config(extra: &str) -> Config {
+    toml::from_str(&format!(
+        r##"[ui.sidebar.groups]
+header = [
+  {{ token = "group", bold = true }},
+  {{ token = "fill", char = "─" }},
+  "state_icon",
+  "$wip",
+]
+{extra}
+"##
+    ))
+    .expect("groups config")
+}
+
+fn state_with(config: &Config, projected: ClientShellSnapshot) -> ClientShellState {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(config));
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    state
+}
+
+fn hit_ids(state: &ClientShellState) -> Vec<String> {
+    state
+        .hits
+        .workspaces
+        .iter()
+        .map(|hit| hit.workspace_id.clone())
+        .collect()
+}
+
+fn hit_rect(state: &ClientShellState, workspace_id: &str) -> Rect {
+    state
+        .hits
+        .workspaces
+        .iter()
+        .find(|hit| hit.workspace_id == workspace_id)
+        .unwrap_or_else(|| panic!("{workspace_id} should render"))
+        .rect
+}
+
+fn sidebar_row(frame: &FrameData, y: u16, width: usize) -> String {
+    frame_rows(frame)[y as usize].chars().take(width).collect()
+}
+
+fn click(state: &mut ClientShellState, column: u16, row: u16) {
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::empty(),
+        })]);
+    }
+}
+
+#[test]
+fn group_members_sit_together_under_a_header_with_the_group_tokens() {
+    let config = groups_config("gap = 1");
+    let mut state = state_with(&config, grouped_snapshot());
+    let frame = state.compose(106, 30).expect("frame");
+
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_4", "ws_3", "ws_5"]);
+    let first = hit_rect(&state, "ws_2");
+    let header = sidebar_row(&frame, first.y - 1, first.width as usize);
+    assert!(header.contains("env─"), "{header:?}");
+    assert!(header.trim_end().ends_with("2/3"), "{header:?}");
+    assert_eq!(
+        hit_rect(&state, "ws_4").y,
+        first.bottom(),
+        "members are contiguous"
+    );
+    let solo = hit_rect(&state, "ws_1");
+    assert_eq!(
+        first.y - 1,
+        solo.bottom() + 1,
+        "one blank line before the header"
+    );
+    assert!(sidebar_row(&frame, solo.bottom(), first.width as usize)
+        .trim()
+        .is_empty());
+    let loose = hit_rect(&state, "ws_3");
+    assert_eq!(
+        loose.y,
+        hit_rect(&state, "ws_4").bottom() + 1,
+        "gap after the group"
+    );
+    let web = hit_rect(&state, "ws_5");
+    let web_header = sidebar_row(&frame, web.y - 1, web.width as usize);
+    assert!(web_header.contains("web─"), "{web_header:?}");
+    assert!(!web_header.contains("2/3"), "{web_header:?}");
+}
+
+#[test]
+fn sidebar_without_groups_is_unchanged_by_the_groups_config() {
+    let mut plain = state_with(&Config::default(), snapshot());
+    let mut configured = state_with(
+        &groups_config("gap = 2\nauto_collapse_after = \"1h\""),
+        snapshot(),
+    );
+    let plain_frame = plain.compose(106, 30).expect("frame");
+    let configured_frame = configured.compose(106, 30).expect("frame");
+    assert_eq!(frame_rows(&plain_frame), frame_rows(&configured_frame));
+}
+
+#[test]
+fn clicking_a_group_header_collapses_and_opens_it() {
+    let config = groups_config("");
+    let mut state = state_with(&config, grouped_snapshot());
+    state.compose(106, 30).expect("frame");
+    let first = hit_rect(&state, "ws_2");
+    click(&mut state, first.x + 3, first.y - 1);
+    let frame = state.compose(106, 30).expect("frame");
+
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_3", "ws_5"]);
+    let collapsed = hit_rect(&state, "ws_2");
+    assert_eq!(collapsed.height, 1, "a collapsed group is its header line");
+    assert!(sidebar_row(&frame, collapsed.y, collapsed.width as usize).contains("env"));
+    assert!(!frame_rows(&frame).iter().any(|row| row.contains("task-b")));
+    assert!(state.collapsed_groups.contains("group:env"));
+
+    click(&mut state, collapsed.x + 3, collapsed.y);
+    state.compose(106, 30).expect("frame");
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_4", "ws_3", "ws_5"]);
+    assert!(!state.collapsed_groups.contains("group:env"));
+}
+
+fn quiet_snapshot(hours_idle: [u64; 2]) -> ClientShellSnapshot {
+    quiet_snapshot_at(super::super::sidebar::unix_now(), hours_idle)
+}
+
+fn quiet_snapshot_at(now: u64, hours_idle: [u64; 2]) -> ClientShellSnapshot {
+    let mut projected = grouped_snapshot();
+    projected.workspaces[1].idle_since = Some(now - hours_idle[0] * 3600);
+    projected.workspaces[3].idle_since = Some(now - hours_idle[1] * 3600);
+    projected
+}
+
+fn auto_collapsed(projected: &ClientShellSnapshot) -> bool {
+    let config = groups_config("auto_collapse_after = \"8h\"");
+    super::super::sidebar::effective_collapsed_groups(
+        projected,
+        &HashSet::new(),
+        None,
+        &ClientShellConfig::from_config(&config).groups,
+        super::super::sidebar::unix_now(),
+    )
+    .contains("group:env")
+}
+
+#[test]
+fn auto_collapse_after_collapses_a_group_quiet_for_longer_than_the_threshold() {
+    assert!(auto_collapsed(&quiet_snapshot([10, 9])));
+    assert!(
+        !auto_collapsed(&quiet_snapshot([10, 2])),
+        "one member recently busy"
+    );
+    let mut never_busy = quiet_snapshot([10, 9]);
+    never_busy.workspaces[3].idle_since = None;
+    assert!(!auto_collapsed(&never_busy), "no idle time reported");
+    assert!(!super::super::sidebar::effective_collapsed_groups(
+        &quiet_snapshot([10, 9]),
+        &HashSet::new(),
+        None,
+        &crate::config::GroupsSidebarConfig::default(),
+        super::super::sidebar::unix_now(),
+    )
+    .contains("group:env"));
+}
+
+#[test]
+fn auto_collapse_reopens_when_a_member_needs_attention() {
+    for (status, tokens) in [
+        (AgentStatus::Blocked, Vec::new()),
+        (AgentStatus::Done, Vec::new()),
+        (AgentStatus::Working, Vec::new()),
+        (
+            AgentStatus::Idle,
+            vec![("needs_you".to_string(), "review".to_string())],
+        ),
+    ] {
+        let mut projected = quiet_snapshot([10, 9]);
+        projected.workspaces[3].agent_status = status;
+        projected.workspaces[3].tokens = tokens.clone();
+        assert!(!auto_collapsed(&projected), "{status:?} {tokens:?}");
+    }
+    let mut empty_needs_you = quiet_snapshot([10, 9]);
+    empty_needs_you.workspaces[3].tokens = vec![("needs_you".into(), String::new())];
+    assert!(auto_collapsed(&empty_needs_you));
+}
+
+#[test]
+fn opening_an_auto_collapsed_group_lasts_until_it_is_active_again() {
+    let config = groups_config("auto_collapse_after = \"8h\"");
+    let now = super::super::sidebar::unix_now();
+    let mut state = state_with(&config, quiet_snapshot_at(now, [10, 9]));
+    state.compose(106, 30).expect("frame");
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_3", "ws_5"]);
+
+    let header = hit_rect(&state, "ws_2");
+    click(&mut state, header.x + 3, header.y);
+    state.compose(106, 30).expect("frame");
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_4", "ws_3", "ws_5"]);
+    assert!(
+        !state.collapsed_groups.contains("group:env"),
+        "auto collapse is not saved as a manual collapse"
+    );
+
+    // Same quiet stretch (a new snapshot, same last activity): stays open.
+    state.set_snapshot(Box::new(quiet_snapshot_at(now, [11, 9])));
+    state.set_pane_surface(surface());
+    state.compose(106, 30).expect("frame");
+    assert_eq!(hit_ids(&state).len(), 5);
+
+    // A member worked again and has been quiet since: the group collapses once more.
+    state.set_snapshot(Box::new(quiet_snapshot_at(now, [10, 8])));
+    state.set_pane_surface(surface());
+    state.compose(106, 30).expect("frame");
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_3", "ws_5"]);
+}
+
+#[test]
+fn enter_on_a_collapsed_group_header_opens_it_and_keeps_navigating() {
+    let config = groups_config("");
+    let mut state = state_with(&config, grouped_snapshot());
+    state.toggle_collapsed_group(&ClientEndpointId::Local, "group:env".into());
+    state.compose(106, 30).expect("frame");
+    state.handle_input_bytes(&[0x02]);
+    state.handle_input_bytes(b"w");
+    assert_eq!(state.mode, ClientShellMode::Navigate);
+    state.handle_input_bytes(b"\x1b[B");
+    assert_eq!(
+        state.navigate_workspace_id,
+        state.navigation_target(&ClientEndpointId::Local, "ws_2")
+    );
+    let outcome = state.handle_input_bytes(b"\r");
+    assert!(outcome.actions.is_empty());
+    assert_eq!(state.mode, ClientShellMode::Navigate);
+    assert!(!state.collapsed_groups.contains("group:env"));
+    state.compose(106, 30).expect("frame");
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_4", "ws_3", "ws_5"]);
+}

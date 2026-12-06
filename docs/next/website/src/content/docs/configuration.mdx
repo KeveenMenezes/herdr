@@ -520,6 +520,31 @@ Metadata reporters provide values only; styling stays in the local sidebar confi
 
 Sidebar row settings affect only the expanded desktop sidebar. Collapsed and mobile views keep their compact layouts.
 
+### Workspace groups
+
+Workspaces that share a group (`herdr workspace create --group NAME` or `herdr workspace set-group`) are listed together in the Space panel, at the position of the first member, under a header line. Workspaces without a group are listed as before, and a sidebar with no groups looks exactly the same whatever `[ui.sidebar.groups]` says.
+
+```toml
+[ui.sidebar.groups]
+header = [
+  { token = "group", fg = "#a579c3", bold = true },
+  { token = "fill", char = "─", fg = "#333333" },
+  "state_icon",
+  "$wip",
+  { token = "$wip_over", fg = "#f44747" },
+]
+gap = 1
+auto_collapse_after = "8h"
+```
+
+`header` accepts `group` (the group name), `fill`, `state_icon` (the most urgent state among the members), and `$name` values reported for the group with `herdr group report-metadata`. Styles and rules work as in Space rows. The default header is the bold group name, a blank fill, and the state icon.
+
+`gap` adds blank rows before and after each group. It is never smaller than `[ui.sidebar.spaces] row_gap`.
+
+Click a header, or press Enter on it in Navigate mode, to collapse or open the group. A collapsed group takes one line and leads to its first member. Manual collapses are remembered like collapsed worktree groups.
+
+`auto_collapse_after` collapses a group once every member has had no working or blocked agent for longer than the given duration. The group opens again by itself when a member starts working, becomes blocked, finishes without being seen, or reports a non-empty `$needs_you` token. Opening an auto-collapsed group by hand keeps it open until it becomes active again. It is off by default.
+
 ## Notifications
 
 Herdr can notify you when a background agent finishes or needs input:

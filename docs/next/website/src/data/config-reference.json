@@ -1127,10 +1127,34 @@
           "description": "Blank terminal rows between worktree groups and unrelated top-level Spaces. Worktree parents and their indented children remain packed."
         },
         {
+          "key": "ui.sidebar.spaces.dim_idle_after",
+          "type": "duration",
+          "default": "unset",
+          "description": "Dim Space rows whose workspace has had no working or blocked agent for longer than this (s, m, h, d; for example \"4h\" or \"1h30m\", up to 365d). The focused and selected rows are never dimmed. Off when unset."
+        },
+        {
           "key": "ui.sidebar.spaces.rows",
           "type": "list of token rows",
           "default": "[[\"state_icon\", \"workspace\"], [\"branch\", \"git_status\"]]",
           "description": "Expanded Space sidebar layout. Entries may be token strings or inline { token, fg, bold, dim, rules } style tables. Text-valued built-ins and $name metadata tokens accept up to 16 ordered rules using equals, contains, starts_with, gt, or lt; the first match overrides specified styles. Text conditions optionally accept ignore_case for ASCII matching; numeric conditions require full finite numbers. state_icon and git_status accept fixed styles only. Text-valued tokens also accept glyph (drawn instead of the value; rules still match the value; no separator after it) and hide_empty (drop the token when its value is empty). fill (or { token = \"fill\", char, fg, bold, dim }) takes the width left on the line and pushes the following tokens to the right edge. At most 16 rows and 16 tokens per row."
+        },
+        {
+          "key": "ui.sidebar.groups.header",
+          "type": "list of tokens",
+          "default": "[{ token = \"group\", bold = true }, \"fill\", \"state_icon\"]",
+          "description": "Header line drawn above the members of a workspace group. Tokens: group (the group name), fill (or { token = \"fill\", char, fg, bold, dim }), state_icon (the most urgent member state), and $name group metadata reported with herdr group report-metadata. Entries accept the same inline { token, fg, bold, dim, rules } styles as Space rows; state_icon accepts fixed styles only. At most 16 tokens."
+        },
+        {
+          "key": "ui.sidebar.groups.gap",
+          "type": "integer",
+          "default": "0",
+          "description": "Blank terminal rows around each workspace group, at least ui.sidebar.spaces.row_gap."
+        },
+        {
+          "key": "ui.sidebar.groups.auto_collapse_after",
+          "type": "duration",
+          "default": "unset",
+          "description": "Collapse a group once every member has had no working or blocked agent for longer than this. It reopens when a member becomes working, blocked, done and unseen, or reports a non-empty $needs_you token; opening it by hand lasts until the group is active again. Off when unset."
         },
         {
           "key": "ui.accent",

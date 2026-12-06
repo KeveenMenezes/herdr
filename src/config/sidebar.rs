@@ -159,6 +159,58 @@ pub enum SpaceSidebarToken {
     },
 }
 
+/// The tokens of a workspace group header line, in order.
+pub type GroupHeaderTokens = Vec<GroupSidebarToken>;
+
+/// One item of a workspace group header line (`[ui.sidebar.groups] header`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupSidebarToken {
+    /// The most urgent state among the group's workspaces.
+    StateIcon,
+    /// The group name.
+    Group,
+    /// Takes the width left on the line, drawn with this character, pushing what follows to the right.
+    Fill(char),
+    /// A token the group reported with `group.report_metadata`.
+    Custom(String),
+    Styled {
+        token: Box<GroupSidebarToken>,
+        style: SidebarTokenStyle,
+        rules: Vec<SidebarTokenRule>,
+        display: SidebarTokenDisplay,
+    },
+}
+
+impl GroupSidebarToken {
+    fn fill_char(&self) -> Option<char> {
+        match self {
+            Self::Fill(ch) => Some(*ch),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn style_for_value(&self, value: &str) -> Option<SidebarTokenStyle> {
+        match self {
+            Self::Styled { style, rules, .. } => rules::matching_style(rules, *style, value),
+            _ => Some(SidebarTokenStyle::default()),
+        }
+    }
+
+    pub(crate) fn display(&self) -> &SidebarTokenDisplay {
+        match self {
+            Self::Styled { display, .. } => display,
+            _ => &NO_SIDEBAR_TOKEN_DISPLAY,
+        }
+    }
+
+    pub(crate) fn parts(&self) -> (&Self, SidebarTokenStyle) {
+        match self {
+            Self::Styled { token, style, .. } => (token, *style),
+            token => (token, SidebarTokenStyle::default()),
+        }
+    }
+}
+
 impl AgentSidebarToken {
     pub(crate) fn display(&self) -> &SidebarTokenDisplay {
         match self {
@@ -190,13 +242,6 @@ impl AgentSidebarToken {
 }
 
 impl SpaceSidebarToken {
-    pub(crate) fn display(&self) -> &SidebarTokenDisplay {
-        match self {
-            Self::Styled { display, .. } => display,
-            _ => &NO_SIDEBAR_TOKEN_DISPLAY,
-        }
-    }
-
     fn fill_char(&self) -> Option<char> {
         match self {
             Self::Fill(ch) => Some(*ch),
@@ -215,6 +260,13 @@ impl SpaceSidebarToken {
         match self {
             Self::Styled { token, style, .. } => (token, *style),
             token => (token, SidebarTokenStyle::default()),
+        }
+    }
+
+    pub(crate) fn display(&self) -> &SidebarTokenDisplay {
+        match self {
+            Self::Styled { display, .. } => display,
+            _ => &NO_SIDEBAR_TOKEN_DISPLAY,
         }
     }
 }
@@ -589,6 +641,103 @@ impl<'de> Deserialize<'de> for SpaceSidebarToken {
     }
 }
 
+fn group_token_name(token: &GroupSidebarToken) -> String {
+    match token {
+        GroupSidebarToken::StateIcon => "state_icon".into(),
+        GroupSidebarToken::Group => "group".into(),
+        GroupSidebarToken::Fill(_) => FILL_TOKEN.into(),
+        GroupSidebarToken::Custom(name) => format!("${name}"),
+        GroupSidebarToken::Styled { token, .. } => group_token_name(token),
+    }
+}
+
+impl Serialize for GroupSidebarToken {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Styled {
+                token,
+                style,
+                rules,
+                display,
+            } => serialize_styled_token(
+                group_token_name(token),
+                token.fill_char(),
+                *style,
+                rules,
+                display,
+                serializer,
+            ),
+            Self::Fill(ch) if *ch != DEFAULT_FILL_CHAR => serialize_styled_token(
+                FILL_TOKEN.into(),
+                Some(*ch),
+                SidebarTokenStyle::default(),
+                &[],
+                &NO_SIDEBAR_TOKEN_DISPLAY,
+                serializer,
+            ),
+            token => serializer.serialize_str(&group_token_name(token)),
+        }
+    }
+}
+
+impl From<String> for GroupSidebarToken {
+    fn from(value: String) -> Self {
+        Self::Custom(value)
+    }
+}
+
+impl<'de> Deserialize<'de> for GroupSidebarToken {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let RawSidebarTokenParts {
+            name: value,
+            style,
+            rules,
+            fill_char,
+            display,
+        } = RawSidebarToken::deserialize(deserializer)?
+            .parts()
+            .map_err(serde::de::Error::custom)?;
+        let token = parse_sidebar_token(
+            value,
+            &[
+                ("state_icon", Self::StateIcon),
+                ("group", Self::Group),
+                (FILL_TOKEN, Self::Fill(DEFAULT_FILL_CHAR)),
+            ],
+        )
+        .map_err(serde::de::Error::custom)?;
+        let token = match (token, fill_char) {
+            (Self::Fill(_), Some(ch)) => Self::Fill(ch),
+            (token, _) => token,
+        };
+        Ok(style.map_or(token.clone(), |style| Self::Styled {
+            token: Box::new(token),
+            style,
+            rules,
+            display,
+        }))
+    }
+}
+
+fn deserialize_group_header<'de, D>(deserializer: D) -> Result<GroupHeaderTokens, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let header = Vec::<GroupSidebarToken>::deserialize(deserializer)?;
+    if header.len() > MAX_SIDEBAR_TOKENS_PER_ROW {
+        return Err(serde::de::Error::custom(format!(
+            "sidebar group header may contain at most {MAX_SIDEBAR_TOKENS_PER_ROW} tokens"
+        )));
+    }
+    Ok(header)
+}
+
 type AgentSidebarRows = Vec<Vec<AgentSidebarToken>>;
 type SpaceSidebarRows = Vec<Vec<SpaceSidebarToken>>;
 
@@ -670,16 +819,121 @@ impl Default for SpacesSidebarConfig {
     }
 }
 
+/// How workspaces that share a group are drawn: a header line above the members.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GroupsSidebarConfig {
+    #[serde(deserialize_with = "deserialize_group_header")]
+    pub header: GroupHeaderTokens,
+    /// Blank lines between one group and the entry before it.
+    pub gap: u16,
+    /// Collapse a group once none of its workspaces has had an agent working or blocked for
+    /// this long and none needs attention.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_collapse_after: Option<super::ConfigDuration>,
+}
+
+impl Default for GroupsSidebarConfig {
+    fn default() -> Self {
+        Self {
+            header: vec![
+                GroupSidebarToken::Styled {
+                    token: Box::new(GroupSidebarToken::Group),
+                    style: SidebarTokenStyle {
+                        bold: Some(true),
+                        ..SidebarTokenStyle::default()
+                    },
+                    rules: Vec::new(),
+                    display: SidebarTokenDisplay::default(),
+                },
+                GroupSidebarToken::Fill(DEFAULT_FILL_CHAR),
+                GroupSidebarToken::StateIcon,
+            ],
+            gap: 0,
+            auto_collapse_after: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SidebarConfig {
     pub agents: AgentsSidebarConfig,
     pub spaces: SpacesSidebarConfig,
+    pub groups: GroupsSidebarConfig,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn groups_parse_header_tokens_gap_and_auto_collapse() {
+        let config: SidebarConfig = toml::from_str(
+            r##"[groups]
+header = [
+  { token = "group", fg = "#a579c3", bold = true },
+  { token = "fill", char = "─", fg = "#333333" },
+  "state_icon",
+  "$wip",
+  { token = "$wip_over", fg = "#f44747" },
+]
+auto_collapse_after = "8h"
+gap = 1
+"##,
+        )
+        .unwrap();
+        let groups = &config.groups;
+        assert_eq!(groups.gap, 1);
+        assert_eq!(
+            groups.auto_collapse_after.map(|d| d.as_secs()),
+            Some(28_800)
+        );
+        assert_eq!(groups.header.len(), 5);
+        assert_eq!(groups.header[0].parts().0, &GroupSidebarToken::Group);
+        assert_eq!(groups.header[1].parts().0, &GroupSidebarToken::Fill('─'));
+        assert_eq!(groups.header[2], GroupSidebarToken::StateIcon);
+        assert_eq!(groups.header[3], GroupSidebarToken::Custom("wip".into()));
+        assert_eq!(
+            groups.header[4].parts().0,
+            &GroupSidebarToken::Custom("wip_over".into())
+        );
+
+        let roundtrip: SidebarConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert_eq!(roundtrip, config);
+    }
+
+    #[test]
+    fn groups_reject_unknown_tokens_and_rules_on_icons() {
+        for (input, expected) in [
+            ("[groups]\nheader = [\"branch\"]\n", "unknown sidebar token"),
+            (
+                "[groups]\nheader = [{ token = \"state_icon\", rules = [{ equals = \"x\", bold = true }] }]\n",
+                "text-valued",
+            ),
+            (
+                "[groups]\nheader = [{ token = \"group\", char = \"-\" }]\n",
+                "only valid on the fill token",
+            ),
+            ("[groups]\nauto_collapse_after = \"0s\"\n", "duration"),
+        ] {
+            let error = toml::from_str::<SidebarConfig>(input)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{input}: {error}");
+        }
+    }
+
+    #[test]
+    fn groups_default_to_name_fill_and_state_without_gap_or_collapse() {
+        let groups = SidebarConfig::default().groups;
+        assert_eq!(groups.header.len(), 3);
+        assert_eq!(groups.header[0].parts().0, &GroupSidebarToken::Group);
+        assert_eq!(groups.header[1], GroupSidebarToken::Fill(' '));
+        assert_eq!(groups.header[2], GroupSidebarToken::StateIcon);
+        assert_eq!(groups.gap, 0);
+        assert!(groups.auto_collapse_after.is_none());
+    }
 
     #[test]
     fn spaces_accept_dim_idle_after_durations() {

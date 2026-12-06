@@ -526,25 +526,23 @@ impl ClientShellState {
             .filter(|hit| hit.endpoint_id == self.active_endpoint_id && !hit.indented)
             .filter(|hit| {
                 hit.group_toggle.as_ref().is_none_or(|(_, key)| {
-                    snapshot
-                        .workspaces
-                        .iter()
-                        .find(|workspace| {
-                            workspace.worktree.as_ref().is_some_and(|worktree| {
-                                worktree.key == *key && !worktree.is_linked_worktree
+                    key.starts_with(render::GROUP_COLLAPSE_KEY_PREFIX)
+                        || snapshot
+                            .workspaces
+                            .iter()
+                            .find(|workspace| {
+                                workspace.worktree.as_ref().is_some_and(|worktree| {
+                                    worktree.key == *key && !worktree.is_linked_worktree
+                                })
                             })
-                        })
-                        .is_some_and(|workspace| workspace.workspace_id == hit.workspace_id)
+                            .is_some_and(|workspace| workspace.workspace_id == hit.workspace_id)
                 })
             })
             .map(|hit| (Some(hit.workspace_id.clone()), hit.rect.y.saturating_sub(1)))
             .collect::<Vec<_>>();
-        let empty_collapsed_groups = HashSet::new();
-        let collapsed_groups = self
-            .collapsed_groups_for_endpoint(&self.active_endpoint_id)
-            .unwrap_or(&empty_collapsed_groups);
+        let collapsed_groups = self.effective_collapsed_groups(&self.active_endpoint_id);
         let entries =
-            render::sidebar_workspace_entries(snapshot, collapsed_groups, self.sidebar_focus);
+            render::sidebar_workspace_entries(snapshot, &collapsed_groups, self.sidebar_focus);
         let last_hit = self
             .hits
             .workspaces

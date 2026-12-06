@@ -1,8 +1,9 @@
 use super::*;
 
 const TAB_SCROLL_BUTTON_WIDTH: u16 = 3;
-/// Rows of the tab bar when `ui.rounded_tabs` draws each tab as a rounded box.
-pub(crate) const BOXED_TAB_BAR_HEIGHT: u16 = 3;
+/// Nerd Font Powerline filled half circles (left / right).
+const ROUNDED_TAB_LEFT: &str = "\u{e0b6}";
+const ROUNDED_TAB_RIGHT: &str = "\u{e0b4}";
 const MIN_TAB_STRIP_WIDTH: u16 =
     MIN_TAB_WIDTH + NEW_TAB_WIDTH + TAB_SCROLL_BUTTON_WIDTH.saturating_mul(2);
 
@@ -18,11 +19,6 @@ pub(crate) fn render_tab_bar(
 ) {
     let palette = &config.palette;
     buffer.set_style(area, Style::default().bg(palette.panel_bg));
-    // Boxed tabs: every tab is a ╭─╮ │ │ ╰─╯ box; the labels and the bar's other
-    // controls sit on the middle row, and every hit rect spans the full bar height.
-    let boxed = config.rounded_tabs && area.height >= BOXED_TAB_BAR_HEIGHT;
-    let row = if boxed { area.y + 1 } else { area.y };
-    let hit_height = if boxed { area.height } else { 1 };
     let tabs = snapshot
         .tabs
         .iter()
@@ -72,12 +68,12 @@ pub(crate) fn render_tab_bar(
             content.x,
             content.y,
             TAB_SCROLL_BUTTON_WIDTH.min(content.width),
-            hit_height,
+            1,
         );
         put_text(
             buffer,
             hits.tab_scroll_left.x,
-            row,
+            content.y,
             hits.tab_scroll_left.width,
             " < ",
             Style::default()
@@ -106,10 +102,8 @@ pub(crate) fn render_tab_bar(
         if width == 0 {
             break;
         }
-        let rect = Rect::new(x, area.y, width, hit_height);
-        let style = if boxed {
-            boxed_tab_style(tab, palette)
-        } else if tab.focused {
+        let rect = Rect::new(x, area.y, width, 1);
+        let style = if tab.focused {
             let base = Style::default()
                 .fg(panel_contrast_fg(palette))
                 .bg(palette.accent);
@@ -131,10 +125,9 @@ pub(crate) fn render_tab_bar(
             left = left as usize,
             right_padding = padding.saturating_sub(left) as usize,
         );
-        if boxed {
-            render_boxed_tab(buffer, rect, &name, style);
-        } else {
-            put_text(buffer, rect.x, rect.y, rect.width, &text, style);
+        put_text(buffer, rect.x, rect.y, rect.width, &text, style);
+        if config.rounded_tabs {
+            round_tab_ends(buffer, rect, style, palette);
         }
         hits.tabs.push((rect, tab.tab_id.clone()));
         first_visible.get_or_insert(index);
@@ -146,12 +139,12 @@ pub(crate) fn render_tab_bar(
     }
 
     if overflow && mouse_chrome {
-        hits.tab_scroll_right = Rect::new(tab_right, area.y, TAB_SCROLL_BUTTON_WIDTH, hit_height);
+        hits.tab_scroll_right = Rect::new(tab_right, area.y, TAB_SCROLL_BUTTON_WIDTH, 1);
         let can_scroll_right = *tab_scroll < max_scroll;
         put_text(
             buffer,
             hits.tab_scroll_right.x,
-            row,
+            area.y,
             hits.tab_scroll_right.width,
             " > ",
             Style::default()
@@ -169,21 +162,21 @@ pub(crate) fn render_tab_bar(
                 .right()
                 .saturating_sub(hits.tab_scroll_right.right())
                 .min(NEW_TAB_WIDTH),
-            hit_height,
+            1,
         );
     } else if mouse_chrome {
         hits.new_tab = Rect::new(
             x.min(content.right()),
             area.y,
             content.right().saturating_sub(x).min(NEW_TAB_WIDTH),
-            hit_height,
+            1,
         );
     }
     if mouse_chrome {
         put_text(
             buffer,
             hits.new_tab.x,
-            row,
+            area.y,
             hits.new_tab.width,
             " + ",
             Style::default().fg(palette.overlay1).bg(palette.panel_bg),
@@ -199,7 +192,7 @@ pub(crate) fn render_tab_bar(
         put_text(
             buffer,
             ellipsis_x,
-            row,
+            area.y,
             u16::from(ellipsis_x < content.right()),
             "…",
             Style::default().fg(palette.overlay0),
@@ -214,7 +207,7 @@ pub(crate) fn render_tab_bar(
         put_text(
             buffer,
             ellipsis_x,
-            row,
+            area.y,
             u16::from(ellipsis_x >= content.x && ellipsis_x < content.right()),
             "…",
             Style::default().fg(palette.overlay0),
@@ -226,64 +219,39 @@ pub(crate) fn render_tab_bar(
             put_text(
                 buffer,
                 indicator_x.min(content.right().saturating_sub(1)),
-                row,
+                area.y,
                 1,
                 "│",
                 Style::default().fg(palette.accent),
             );
         }
     }
-    render_tab_bar_status(
-        buffer,
-        Rect {
-            y: row,
-            height: 1,
-            ..area
-        },
-        snapshot,
-        palette,
-    );
+    render_tab_bar_status(buffer, area, snapshot, palette);
 }
 
-/// Border and label colors of a boxed tab: no fill, the focused tab in the accent.
-fn boxed_tab_style(tab: &ClientShellTab, palette: &Palette) -> Style {
-    let style = Style::default().bg(palette.panel_bg);
-    let style = if tab.focused {
-        style.fg(palette.accent)
-    } else if tab.custom_label {
-        style.fg(palette.overlay1)
-    } else {
-        style.fg(palette.overlay0)
+/// Rounded tab ends: the edge cells (blank padding) become filled Powerline half
+/// circles in the tab's background color over the bar, so the tab reads as a pill.
+fn round_tab_ends(buffer: &mut Buffer, rect: Rect, style: Style, palette: &Palette) {
+    let Some(fill) = style.bg else {
+        return;
     };
-    if tab.focused || tab.custom_label {
-        style.add_modifier(Modifier::BOLD)
-    } else {
-        style
-    }
-}
-
-/// A tab drawn as a rounded box (the same ╭╮╰╯ corners as pane borders) with its
-/// label centered on the middle row.
-fn render_boxed_tab(buffer: &mut Buffer, rect: Rect, name: &str, style: Style) {
-    use ratatui::widgets::Widget;
-    if rect.width < 2 || rect.height < BOXED_TAB_BAR_HEIGHT {
+    if rect.width < 3 {
         return;
     }
-    ratatui::widgets::Block::default()
-        .borders(ratatui::widgets::Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .border_style(style.remove_modifier(Modifier::BOLD))
-        .render(rect, buffer);
-    let inner_width = rect.width - 2;
-    let padding = inner_width.saturating_sub(display_width(name));
-    let left = padding / 2;
-    let text = format!(
-        "{empty:left$}{name}{empty:right_padding$}",
-        empty = "",
-        left = left as usize,
-        right_padding = padding.saturating_sub(left) as usize,
-    );
-    put_text(buffer, rect.x + 1, rect.y + 1, inner_width, &text, style);
+    let caps = [
+        (rect.x, ROUNDED_TAB_LEFT),
+        (rect.right() - 1, ROUNDED_TAB_RIGHT),
+    ];
+    for (x, symbol) in caps {
+        if buffer
+            .cell((x, rect.y))
+            .is_some_and(|cell| cell.symbol() == " ")
+        {
+            buffer[(x, rect.y)]
+                .set_symbol(symbol)
+                .set_style(Style::reset().fg(fill).bg(palette.panel_bg));
+        }
+    }
 }
 
 pub(crate) fn tab_bar_status_width(snapshot: &ClientShellSnapshot) -> u16 {

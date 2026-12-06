@@ -1039,7 +1039,7 @@
           "key": "ui.rounded_tabs",
           "type": "boolean",
           "default": "false",
-          "description": "Draw each tab as a rounded box, like pane borders. The tab row takes three lines instead of one while the terminal has room."
+          "description": "Draw rounded half-circle ends on each tab. Needs a Nerd Font (Powerline glyphs)."
         },
         {
           "key": "ui.tab_bar_position",

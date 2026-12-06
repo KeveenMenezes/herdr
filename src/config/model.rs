@@ -1009,7 +1009,7 @@ pub struct UiConfig {
     pub show_agent_labels_on_pane_borders: bool,
     /// Hide the tab row when the workspace has one tab. Default: false.
     pub hide_tab_bar_when_single_tab: bool,
-    /// Draw each tab as a rounded box; the tab row takes three lines instead of one. Default: false.
+    /// Draw rounded half-circle ends (Nerd Font Powerline glyphs) on each tab. Default: false.
     pub rounded_tabs: bool,
     /// Desktop tab row placement. Default: top.
     pub tab_bar_position: TabBarPositionConfig,

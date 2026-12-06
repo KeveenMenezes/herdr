@@ -529,54 +529,28 @@ fn close_confirmation_error_becomes_client_owned_overlay_and_stable_workspace_cl
 }
 
 #[test]
-fn rounded_tabs_draw_boxed_tabs_on_a_three_row_bar() {
-    let compose = |rounded: bool, rows: u16| {
+fn rounded_tabs_draw_half_circle_caps_only_when_enabled() {
+    let top_row = |rounded: bool| {
         let mut config = ClientShellConfig::from_config(&Config::default());
         config.mobile_width_threshold = 0;
         config.rounded_tabs = rounded;
         let mut state = ClientShellState::new(config);
         state.set_snapshot(Box::new(snapshot()));
         state.set_pane_surface(surface());
-        let frame = state.compose(80, rows).expect("tab bar frame");
-        let row = |y: usize| {
-            frame.cells[y * frame.width as usize..(y + 1) * frame.width as usize]
-                .iter()
-                .map(|cell| cell.symbol.clone())
-                .collect::<Vec<_>>()
-        };
+        let frame = state.compose(80, 20).expect("tab bar frame");
         let (rect, _) = state.hits.tabs[0];
-        (rect, [row(0), row(1), row(2)], state)
+        let row = frame.cells[..frame.width as usize]
+            .iter()
+            .map(|cell| cell.symbol.clone())
+            .collect::<Vec<_>>();
+        (row, rect)
     };
 
-    let (plain, rows, _) = compose(false, 20);
-    assert_eq!(plain.height, 1);
-    assert!(!rows[0].iter().any(|symbol| symbol == "╭"));
+    let (plain, rect) = top_row(false);
+    assert_eq!(plain[rect.x as usize], " ");
+    assert_eq!(plain[rect.right() as usize - 1], " ");
 
-    let (rect, rows, mut state) = compose(true, 20);
-    assert_eq!((rect.y, rect.height), (0, 3));
-    let (left, right) = (rect.x as usize, rect.right() as usize - 1);
-    assert_eq!(
-        (rows[0][left].as_str(), rows[0][right].as_str()),
-        ("╭", "╮")
-    );
-    assert_eq!(
-        (rows[1][left].as_str(), rows[1][right].as_str()),
-        ("│", "│")
-    );
-    assert_eq!(
-        (rows[2][left].as_str(), rows[2][right].as_str()),
-        ("╰", "╯")
-    );
-    assert!(rows[1][left + 1..right].concat().contains('1'));
-    assert!(state.hits.new_tab.height == 3);
-    let layout = state.config.layout(80, 20, false, 1, 26);
-    assert_eq!(layout.pane_surface.y, 3);
-    assert_eq!(layout.pane_surface.height, 17);
-
-    // A clicked box border still selects the tab (hit rect spans all rows).
-    assert!(super::super::contains(rect, (rect.x + 1, 2)));
-
-    // Too short for a boxed bar: fall back to the one-row tabs.
-    let (short, _, _) = compose(true, 6);
-    assert_eq!(short.height, 1);
+    let (rounded, rect) = top_row(true);
+    assert_eq!(rounded[rect.x as usize], "\u{e0b6}");
+    assert_eq!(rounded[rect.right() as usize - 1], "\u{e0b4}");
 }

@@ -17,7 +17,7 @@ pub(crate) fn sanitize_window_title_text(value: &str) -> Option<String> {
 }
 
 /// A value the server can substitute into `ui.window_title`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowTitleToken {
     /// Host the Herdr server runs on.
     Hostname,
@@ -29,6 +29,10 @@ pub enum WindowTitleToken {
     Pane,
     /// Focused pane's terminal title, with spinner frames stripped.
     TerminalTitle,
+    /// Group of the active workspace.
+    Group,
+    /// Metadata token reported for the active workspace, written `{$name}`.
+    Metadata(String),
 }
 
 impl WindowTitleToken {
@@ -39,7 +43,16 @@ impl WindowTitleToken {
             "tab" => Some(Self::Tab),
             "pane" => Some(Self::Pane),
             "terminal_title" => Some(Self::TerminalTitle),
-            _ => None,
+            "group" => Some(Self::Group),
+            _ => {
+                let key = name.strip_prefix('$')?;
+                let valid = !key.is_empty()
+                    && key.len() <= 32
+                    && key
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'));
+                valid.then(|| Self::Metadata(key.to_string()))
+            }
         }
     }
 }
@@ -113,10 +126,59 @@ impl WindowTitleTemplate {
         &self.parts
     }
 
-    pub fn uses(&self, token: WindowTitleToken) -> bool {
+    pub fn uses(&self, token: &WindowTitleToken) -> bool {
         self.parts
             .iter()
-            .any(|part| matches!(part, WindowTitlePart::Token(other) if *other == token))
+            .any(|part| matches!(part, WindowTitlePart::Token(other) if other == token))
+    }
+
+    /// Renders the template, resolving each token with `resolve`.
+    ///
+    /// A literal between two tokens is a separator, kept only when tokens on both sides
+    /// rendered something (the last separator before the next non-empty token wins). Text
+    /// before the first token and after the last one always stays, so
+    /// `herdr · {group} · {workspace} · {$stage}` renders `herdr · w3` outside a group
+    /// and task, and `[{pane}]` still renders `[]`.
+    pub fn render(&self, mut resolve: impl FnMut(&WindowTitleToken, &mut String)) -> String {
+        let first_token = self
+            .parts
+            .iter()
+            .position(|part| matches!(part, WindowTitlePart::Token(_)));
+        let last_token = self
+            .parts
+            .iter()
+            .rposition(|part| matches!(part, WindowTitlePart::Token(_)));
+        let mut title = String::new();
+        let mut rendered_token = false;
+        let mut separator: Option<&str> = None;
+        let mut value = String::new();
+        for (index, part) in self.parts.iter().enumerate() {
+            match part {
+                WindowTitlePart::Literal(literal) => {
+                    let outside = first_token.is_none_or(|first| index < first)
+                        || last_token.is_none_or(|last| index > last);
+                    if outside {
+                        title.push_str(literal);
+                    } else {
+                        separator = Some(literal);
+                    }
+                }
+                WindowTitlePart::Token(token) => {
+                    value.clear();
+                    resolve(token, &mut value);
+                    if value.is_empty() {
+                        continue;
+                    }
+                    if rendered_token {
+                        title.push_str(separator.unwrap_or_default());
+                    }
+                    separator = None;
+                    title.push_str(&value);
+                    rendered_token = true;
+                }
+            }
+        }
+        title
     }
 }
 
@@ -145,8 +207,76 @@ mod tests {
                 WindowTitlePart::Literal(" {a}".into()),
             ]
         );
-        assert!(template.uses(WindowTitleToken::Hostname));
-        assert!(!template.uses(WindowTitleToken::TerminalTitle));
+        assert!(template.uses(&WindowTitleToken::Hostname));
+        assert!(!template.uses(&WindowTitleToken::TerminalTitle));
+    }
+
+    #[test]
+    fn parses_group_and_metadata_tokens() {
+        let template = WindowTitleTemplate::parse("{group}:{$stage}:{ $wip-1 }")
+            .expect("parse")
+            .expect("template");
+        assert_eq!(
+            template.parts(),
+            [
+                WindowTitlePart::Token(WindowTitleToken::Group),
+                WindowTitlePart::Literal(":".into()),
+                WindowTitlePart::Token(WindowTitleToken::Metadata("stage".into())),
+                WindowTitlePart::Literal(":".into()),
+                WindowTitlePart::Token(WindowTitleToken::Metadata("wip-1".into())),
+            ]
+        );
+        for bad in ["{$}", "{$bad.name}", "{stage}"] {
+            assert!(window_title_diagnostics(bad).is_some(), "{bad} should fail");
+        }
+    }
+
+    fn render_with(template: &str, values: &[(&str, &str)]) -> String {
+        WindowTitleTemplate::parse(template)
+            .expect("parse")
+            .expect("template")
+            .render(|token, out| {
+                let name = match token {
+                    WindowTitleToken::Group => "group".to_string(),
+                    WindowTitleToken::Workspace => "workspace".to_string(),
+                    WindowTitleToken::Pane => "pane".to_string(),
+                    WindowTitleToken::Metadata(key) => format!("${key}"),
+                    other => format!("{other:?}"),
+                };
+                if let Some((_, value)) = values.iter().find(|(key, _)| *key == name) {
+                    out.push_str(value);
+                }
+            })
+    }
+
+    #[test]
+    fn empty_tokens_drop_with_their_separator() {
+        let template = "herdr · {group} · {workspace} · {$stage}";
+        assert_eq!(render_with(template, &[("workspace", "w3")]), "herdr · w3");
+        assert_eq!(
+            render_with(template, &[("group", "env"), ("workspace", "w3")]),
+            "herdr · env · w3"
+        );
+        assert_eq!(
+            render_with(template, &[("workspace", "w3"), ("$stage", "build")]),
+            "herdr · w3 · build"
+        );
+        assert_eq!(
+            render_with(
+                template,
+                &[("group", "env"), ("workspace", "w3"), ("$stage", "build")]
+            ),
+            "herdr · env · w3 · build"
+        );
+        assert_eq!(
+            render_with("{group} / {workspace}", &[("workspace", "w3")]),
+            "w3"
+        );
+        assert_eq!(render_with("[{pane}]", &[]), "[]");
+        assert_eq!(
+            render_with("{group}/{workspace}/{pane}", &[("group", "g")]),
+            "g"
+        );
     }
 
     #[test]

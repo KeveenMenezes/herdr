@@ -338,7 +338,10 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 
 # Title Herdr writes to the terminal it runs in, which is what window managers
 # show in title, tab, and group bars. Tokens are {hostname}, {workspace}, {tab},
-# {pane}, and {terminal_title}; {{ and }} are literal braces.
+# {pane}, {terminal_title}, {group}, and {$name} for a workspace metadata token;
+# {{ and }} are literal braces. An empty token drops along with the separator
+# text between it and its neighbor, so "herdr · {group} · {workspace}" renders
+# "herdr · w3" for a workspace outside any group.
 # The title renders on the Herdr server, so {hostname} names the host the panes
 # run on even when attaching from a remote client.
 # Set to "" to leave the outer terminal title alone.

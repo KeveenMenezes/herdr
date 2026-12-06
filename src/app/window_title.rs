@@ -10,7 +10,7 @@
 //! pushes the result to the foreground client, which writes the `OSC 0`.
 
 use super::App;
-use crate::config::{WindowTitlePart, WindowTitleTemplate, WindowTitleToken};
+use crate::config::{WindowTitleTemplate, WindowTitleToken};
 
 impl App {
     pub(crate) fn configure_window_title(&mut self, template: &str) {
@@ -20,7 +20,7 @@ impl App {
                 .flatten()
                 .map(|template| {
                     // Resolve the hostname once here rather than per render.
-                    let hostname = if template.uses(WindowTitleToken::Hostname) {
+                    let hostname = if template.uses(&WindowTitleToken::Hostname) {
                         crate::platform::hostname().unwrap_or_default()
                     } else {
                         String::new()
@@ -40,7 +40,7 @@ impl App {
     pub(crate) fn window_title_uses_terminal_title(&self) -> bool {
         self.window_title_template
             .as_ref()
-            .is_some_and(|(template, _)| template.uses(WindowTitleToken::TerminalTitle))
+            .is_some_and(|(template, _)| template.uses(&WindowTitleToken::TerminalTitle))
     }
 
     /// Renders the configured outer window title, or `None` when window titles
@@ -78,44 +78,49 @@ impl App {
             .and_then(|tab| tab.terminal_id(tab.layout.focused()))
             .and_then(|terminal_id| self.state.terminals.get(terminal_id));
 
-        let mut title = String::new();
-        for part in template.parts() {
-            match part {
-                WindowTitlePart::Literal(literal) => title.push_str(literal),
-                WindowTitlePart::Token(WindowTitleToken::Hostname) => title.push_str(hostname),
-                WindowTitlePart::Token(WindowTitleToken::Workspace) => {
-                    if let Some(workspace) = workspace {
-                        title.push_str(
-                            &workspace.display_name_from_terminals(&self.state.terminals),
-                        );
-                    }
-                }
-                WindowTitlePart::Token(WindowTitleToken::Tab) => {
-                    if let Some(name) = target.and_then(|(workspace_index, tab_index)| {
-                        self.state
-                            .workspaces
-                            .get(workspace_index)?
-                            .tab_display_name(tab_index)
-                    }) {
-                        title.push_str(&name);
-                    }
-                }
-                WindowTitlePart::Token(WindowTitleToken::Pane) => {
-                    if let Some(label) =
-                        terminal.and_then(|terminal| terminal.manual_label.as_deref())
-                    {
-                        title.push_str(label);
-                    }
-                }
-                WindowTitlePart::Token(WindowTitleToken::TerminalTitle) => {
-                    if let Some(terminal_title) =
-                        terminal.and_then(|terminal| terminal.terminal_title_stripped())
-                    {
-                        title.push_str(&terminal_title);
-                    }
+        let title = template.render(|token, title| match token {
+            WindowTitleToken::Hostname => title.push_str(hostname),
+            WindowTitleToken::Workspace => {
+                if let Some(workspace) = workspace {
+                    title.push_str(&workspace.display_name_from_terminals(&self.state.terminals));
                 }
             }
-        }
+            WindowTitleToken::Tab => {
+                if let Some(name) = target.and_then(|(workspace_index, tab_index)| {
+                    self.state
+                        .workspaces
+                        .get(workspace_index)?
+                        .tab_display_name(tab_index)
+                }) {
+                    title.push_str(&name);
+                }
+            }
+            WindowTitleToken::Pane => {
+                if let Some(label) = terminal.and_then(|terminal| terminal.manual_label.as_deref())
+                {
+                    title.push_str(label);
+                }
+            }
+            WindowTitleToken::TerminalTitle => {
+                if let Some(terminal_title) =
+                    terminal.and_then(|terminal| terminal.terminal_title_stripped())
+                {
+                    title.push_str(&terminal_title);
+                }
+            }
+            WindowTitleToken::Group => {
+                if let Some(group) = workspace.and_then(|workspace| workspace.group.as_deref()) {
+                    title.push_str(group);
+                }
+            }
+            WindowTitleToken::Metadata(key) => {
+                if let Some(value) =
+                    workspace.and_then(|workspace| workspace.metadata_tokens.get(key))
+                {
+                    title.push_str(value);
+                }
+            }
+        });
 
         Some(title)
     }
@@ -188,6 +193,25 @@ mod tests {
         app.configure_window_title("{nope}");
 
         assert_eq!(app.window_title(), None);
+    }
+
+    #[test]
+    fn renders_group_and_workspace_metadata_dropping_empty_ones() {
+        let mut app = test_app();
+        app.configure_window_title("herdr · {group} · {workspace} · {$stage}");
+
+        assert_eq!(app.window_title().as_deref(), Some("herdr · herd"));
+
+        app.state.workspaces[0].group = Some("env".into());
+        app.state.workspaces[0].metadata_tokens.patch(
+            std::collections::HashMap::from([("stage".to_string(), Some("build".to_string()))]),
+            None,
+            std::time::Instant::now(),
+        );
+        assert_eq!(
+            app.window_title().as_deref(),
+            Some("herdr · env · herd · build")
+        );
     }
 
     #[test]

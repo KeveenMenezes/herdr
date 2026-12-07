@@ -745,6 +745,33 @@ rows = [[{ token = "$load", rules = [{ lt = 50, hide = true }] }], ["workspace"]
     }
 
     #[test]
+    fn text_left_of_fill_truncates_while_the_bar_on_the_right_stays_whole() {
+        let config: AgentsSidebarConfig = toml::from_str(
+            r##"rows = [["terminal_title_stripped", "fill", "$ctx_bar_ok", "$ctx_bar_warn"]]"##,
+        )
+        .unwrap();
+        let mut entry = entry();
+        entry.terminal_title_stripped = Some("env · Environment · controller".into());
+        entry
+            .tokens
+            .insert("ctx_bar_warn".into(), "■ ■ ■ □ □".into());
+        let rows = agent_rows(&config, context(&entry), "working");
+        for width in 12..=40 {
+            let text = joined(&row_text(&rows[0], width));
+            assert_eq!(super::super::display_width(&text), width, "{text:?}");
+            assert!(text.ends_with("■ ■ ■ □ □"), "{text:?}");
+            if width < 39 {
+                assert!(text.starts_with("en"), "{text:?}");
+                assert!(text.contains('…'), "{text:?}");
+            }
+        }
+        // The user's sidebar: 25 columns minus the 3-column indent of a second row.
+        assert_eq!(joined(&row_text(&rows[0], 22)), "env · Enviro…■ ■ ■ □ □");
+        // Too narrow for the title's minimum and the bar: the bar still keeps its full width.
+        assert_eq!(joined(&row_text(&rows[0], 10)), "…■ ■ ■ □ □");
+    }
+
+    #[test]
     fn a_row_with_only_fill_left_disappears() {
         let config: AgentsSidebarConfig =
             toml::from_str(r##"rows = [["agent"], ["$title", "fill", "$ctx"]]"##).unwrap();

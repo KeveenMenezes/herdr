@@ -197,6 +197,22 @@ pub(crate) fn resolved_token_spans(
     let mut remaining = max_width
         .saturating_sub(separator_width + fixed_width)
         .saturating_sub(minimum);
+    // What sits right of the last fill is right-aligned, fixed-width content (a context bar, a
+    // count): it gets its whole width first, so the text on the left is what shrinks.
+    if let Some(last_fill) = visible_indices
+        .iter()
+        .rposition(|index| matches!(resolved[*index].kind, ResolvedTokenKind::Fill(_)))
+    {
+        for index in visible_indices[last_fill + 1..].iter().copied() {
+            let grow = flexible_widths[index]
+                .saturating_sub(budgets[index])
+                .min(remaining);
+            if budgets[index] > 0 {
+                budgets[index] += grow;
+                remaining -= grow;
+            }
+        }
+    }
     while remaining > 0 {
         let mut grew = false;
         for (budget, width) in budgets.iter_mut().zip(&flexible_widths) {

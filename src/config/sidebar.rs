@@ -4,7 +4,7 @@ pub use rules::SidebarTokenRule;
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::detect::Agent;
 
@@ -831,6 +831,59 @@ pub struct GroupsSidebarConfig {
     /// this long and none needs attention.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_collapse_after: Option<super::ConfigDuration>,
+    /// Columns that a group's member rows shift right, under the header. Default: 0.
+    #[serde(deserialize_with = "deserialize_member_indent")]
+    pub member_indent: u16,
+    /// A member that reports a non-empty value for this custom token (`"$role"`) stays at the
+    /// edge, as the group's parent. Stored without the `$`.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_member_indent_except",
+        serialize_with = "serialize_member_indent_except",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub member_indent_except: Option<String>,
+}
+
+const MAX_GROUP_MEMBER_INDENT: u16 = 8;
+
+fn deserialize_member_indent<'de, D>(deserializer: D) -> Result<u16, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let indent = u16::deserialize(deserializer)?;
+    if indent > MAX_GROUP_MEMBER_INDENT {
+        return Err(serde::de::Error::custom(format!(
+            "member_indent must be at most {MAX_GROUP_MEMBER_INDENT} columns"
+        )));
+    }
+    Ok(indent)
+}
+
+fn deserialize_member_indent_except<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = String::deserialize(deserializer)?;
+    match parse_sidebar_token::<GroupSidebarToken>(value.clone(), &[]) {
+        Ok(GroupSidebarToken::Custom(name)) => Ok(Some(name)),
+        _ => Err(serde::de::Error::custom(format!(
+            "member_indent_except must be a custom token like \"$role\", got `{value}`"
+        ))),
+    }
+}
+
+fn serialize_member_indent_except<S>(
+    value: &Option<String>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match value {
+        Some(name) => serializer.serialize_str(&format!("${name}")),
+        None => serializer.serialize_none(),
+    }
 }
 
 impl Default for GroupsSidebarConfig {
@@ -851,6 +904,8 @@ impl Default for GroupsSidebarConfig {
             ],
             gap: 0,
             auto_collapse_after: None,
+            member_indent: 0,
+            member_indent_except: None,
         }
     }
 }
@@ -925,6 +980,28 @@ gap = 1
     }
 
     #[test]
+    fn groups_parse_member_indent_and_its_parent_token() {
+        let config: SidebarConfig =
+            toml::from_str("[groups]\nmember_indent = 2\nmember_indent_except = \"$role\"\n")
+                .unwrap();
+        assert_eq!(config.groups.member_indent, 2);
+        assert_eq!(config.groups.member_indent_except.as_deref(), Some("role"));
+        let roundtrip: SidebarConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert_eq!(roundtrip, config);
+
+        for (input, expected) in [
+            ("member_indent = 9", "at most 8"),
+            ("member_indent_except = \"role\"", "custom token"),
+            ("member_indent_except = \"$bad.name\"", "custom token"),
+        ] {
+            let error = toml::from_str::<SidebarConfig>(&format!("[groups]\n{input}\n"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{input}: {error}");
+        }
+    }
+
+    #[test]
     fn groups_default_to_name_fill_and_state_without_gap_or_collapse() {
         let groups = SidebarConfig::default().groups;
         assert_eq!(groups.header.len(), 3);
@@ -933,6 +1010,8 @@ gap = 1
         assert_eq!(groups.header[2], GroupSidebarToken::StateIcon);
         assert_eq!(groups.gap, 0);
         assert!(groups.auto_collapse_after.is_none());
+        assert_eq!(groups.member_indent, 0);
+        assert!(groups.member_indent_except.is_none());
     }
 
     #[test]

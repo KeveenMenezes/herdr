@@ -355,6 +355,10 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # distinct static glyphs for blocked, working, done, idle, and unknown states.
 # status_indicators = "dots"
 
+# Per-state glyphs over status_indicators: one one-column character each; states left out
+# keep the status_indicators glyph, and colors stay per state (also a [ui.status_icons] table).
+# status_icons = { working = "•", idle = "◦" }
+
 # Accent color for highlights, borders, and navigation UI.
 # Accepts: hex (#89b4fa), named colors (cyan, blue, magenta), or rgb(r,g,b)
 # accent = "cyan"
@@ -394,6 +398,9 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # gap = 0
 # Collapse groups whose agents have not been working or blocked for this long (e.g. "8h").
 # auto_collapse_after = "8h"
+# Shift member rows right by this many columns (0-8); a member reporting the $token stays at the edge.
+# member_indent = 0
+# member_indent_except = "$role"
 
 # Background notification popup delivery
 [ui.toast]

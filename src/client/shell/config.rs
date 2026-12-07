@@ -110,6 +110,13 @@ impl ClientShellState {
 }
 
 impl ClientShellConfig {
+    pub(super) fn indicators(&self) -> super::StatusIndicators {
+        super::StatusIndicators {
+            style: self.status_indicators,
+            ..self.status_icons
+        }
+    }
+
     pub(crate) fn from_config(config: &Config) -> Self {
         let theme_runtime = crate::app::client_theme_runtime_from_config(config);
         Self {
@@ -127,6 +134,10 @@ impl ClientShellConfig {
             agents: config.ui.sidebar.agents.clone(),
             agent_panel_sort: config.ui.agent_panel_sort,
             status_indicators: config.ui.status_indicators,
+            status_icons: super::StatusIndicators::new(
+                config.ui.status_indicators,
+                config.ui.status_icons,
+            ),
             sound_enabled: config.ui.sound.enabled,
             toast_delivery: config.ui.toast.delivery,
             toast_delay_seconds: config.ui.toast.delay_seconds,
@@ -355,8 +366,11 @@ impl ClientShellConfig {
                 self.rounded_tabs = ui.rounded_tabs;
                 self.spaces = ui.sidebar.spaces.clone();
                 self.agents = ui.sidebar.agents.clone();
+                self.groups = ui.sidebar.groups.clone();
                 self.agent_panel_sort = ui.agent_panel_sort;
                 self.status_indicators = ui.status_indicators;
+                self.status_icons =
+                    super::StatusIndicators::new(ui.status_indicators, ui.status_icons);
                 self.sound_enabled = ui.sound.enabled;
                 self.toast_delivery = ui.toast.delivery;
                 self.toast_delay_seconds = ui.toast.delay_seconds;

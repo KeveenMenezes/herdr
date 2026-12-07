@@ -27,6 +27,9 @@ pub(crate) struct ClientShellConfig {
     pub(super) agents: crate::config::AgentsSidebarConfig,
     pub(super) agent_panel_sort: crate::config::AgentPanelSortConfig,
     pub(super) status_indicators: crate::config::StatusIndicatorStyle,
+    /// `[ui.status_icons]` resolved to static glyphs once per load; `indicators()` pairs them with
+    /// the current `status_indicators` style.
+    pub(super) status_icons: super::StatusIndicators,
     pub(super) sound_enabled: bool,
     pub(super) toast_delivery: crate::config::ToastDelivery,
     pub(super) toast_delay_seconds: u64,

@@ -108,7 +108,7 @@ pub(crate) fn render_collapsed_sidebar(
             rect.x.saturating_add(2),
             rect.y,
             rect.width.saturating_sub(2),
-            status_icon(status, config.status_indicators),
+            status_icon(status, config.indicators()),
             Style::default().fg(status_color(status, palette)),
         );
         hits.workspaces.push(WorkspaceHit {
@@ -175,7 +175,7 @@ pub(crate) fn render_collapsed_sidebar(
             rect.x.saturating_add(2),
             rect.y,
             rect.width.saturating_sub(2),
-            status_icon(agent.agent_status, config.status_indicators),
+            status_icon(agent.agent_status, config.indicators()),
             Style::default().fg(status_color(agent.agent_status, palette)),
         );
         hits.agents.push((rect, pane_id));
@@ -372,8 +372,9 @@ pub(crate) fn render_sidebar(
                 buffer,
                 rows_rect,
                 status,
-                config.status_indicators,
+                config.indicators(),
                 entry,
+                group_member_indent(&config.groups, entry, workspace),
                 rows,
                 focused,
                 selected,
@@ -795,6 +796,30 @@ pub(in crate::client::shell) fn entry_gap(
 
 /// Splits an entry's rect into the workspace rows and, for a group's first member, the header
 /// line above them. A collapsed group is the header alone.
+/// Columns a group member's rows shift right under the group header: `groups.member_indent`, except
+/// for the member that reports a value for `groups.member_indent_except` (the group's parent).
+/// Workspaces outside a group are never shifted.
+pub(in crate::client::shell) fn group_member_indent(
+    groups: &crate::config::GroupsSidebarConfig,
+    entry: &WorkspaceEntry,
+    workspace: &ClientShellWorkspace,
+) -> u16 {
+    if entry.group.is_none() || groups.member_indent == 0 {
+        return 0;
+    }
+    let parent = groups.member_indent_except.as_deref().is_some_and(|token| {
+        workspace
+            .tokens
+            .iter()
+            .any(|(name, value)| name == token && !value.trim().is_empty())
+    });
+    if parent {
+        0
+    } else {
+        groups.member_indent
+    }
+}
+
 pub(in crate::client::shell) fn split_group_header(
     rect: Rect,
     entry: &WorkspaceEntry,
@@ -856,7 +881,7 @@ pub(in crate::client::shell) fn render_group_header(
     let spans = crate::ui::resolved_token_spans(
         &row,
         (
-            status_icon(status, config.status_indicators),
+            status_icon(status, config.indicators()),
             Style::default().fg(status_color(status, palette)),
         ),
         Style::default().fg(status_color(status, palette)),
@@ -1029,8 +1054,9 @@ pub(in crate::client::shell) fn render_workspace_rows(
     buffer: &mut Buffer,
     area: Rect,
     status: crate::api::schema::AgentStatus,
-    indicators: crate::config::StatusIndicatorStyle,
+    indicators: super::StatusIndicators,
     entry: &WorkspaceEntry,
+    member_indent: u16,
     rows: Vec<Vec<crate::ui::ResolvedToken>>,
     focused: bool,
     selected: bool,
@@ -1069,6 +1095,7 @@ pub(in crate::client::shell) fn render_workspace_rows(
         } else {
             x = x.saturating_add(3);
         }
+        x = x.saturating_add(member_indent).min(area.right());
         let highlighted = focused || dragged;
         let workspace_style = Style::default()
             .fg(if highlighted {

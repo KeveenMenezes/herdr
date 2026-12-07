@@ -125,6 +125,56 @@ impl StatusIndicatorStyle {
     }
 }
 
+/// Per-state glyphs that replace the `status_indicators` set. A state left out keeps the glyph of
+/// that set; colors stay the per-state colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StatusIconsConfig {
+    #[serde(
+        deserialize_with = "deserialize_status_icon",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub working: Option<char>,
+    #[serde(
+        deserialize_with = "deserialize_status_icon",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub blocked: Option<char>,
+    #[serde(
+        deserialize_with = "deserialize_status_icon",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub done: Option<char>,
+    #[serde(
+        deserialize_with = "deserialize_status_icon",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub idle: Option<char>,
+    #[serde(
+        deserialize_with = "deserialize_status_icon",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub unknown: Option<char>,
+}
+
+fn deserialize_status_icon<'de, D>(deserializer: D) -> Result<Option<char>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = String::deserialize(deserializer)?;
+    let mut chars = value.chars();
+    match (chars.next(), chars.next()) {
+        (Some(ch), None)
+            if !ch.is_control() && unicode_width::UnicodeWidthChar::width(ch) == Some(1) =>
+        {
+            Ok(Some(ch))
+        }
+        _ => Err(serde::de::Error::custom(
+            "status icon must be a single one-column character",
+        )),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HostCursorModeConfig {
@@ -1033,6 +1083,8 @@ pub struct UiConfig {
     _legacy_agent_panel_scope: Option<LegacyAgentPanelScopeConfig>,
     /// Agent status indicator style. Saved values are "dots" or "symbols". Default: "dots".
     pub status_indicators: StatusIndicatorStyle,
+    /// Per-state glyphs over the `status_indicators` set (`[ui.status_icons]`). Default: none.
+    pub status_icons: StatusIconsConfig,
     /// Expanded sidebar row composition.
     pub sidebar: SidebarConfig,
     /// Accent color for highlights, borders, and navigation UI.
@@ -1268,6 +1320,7 @@ impl Default for UiConfig {
             agent_panel_sort: AgentPanelSortConfig::Spaces,
             _legacy_agent_panel_scope: None,
             status_indicators: StatusIndicatorStyle::Dots,
+            status_icons: StatusIconsConfig::default(),
             sidebar: SidebarConfig::default(),
             accent: "cyan".into(),
             toast: ToastConfig::default(),
@@ -1532,6 +1585,38 @@ status_indicators = "symbols"
         )
         .unwrap();
         assert_eq!(config.ui.status_indicators, StatusIndicatorStyle::Symbols);
+    }
+
+    #[test]
+    fn status_icons_parse_per_state_glyphs_and_reject_wide_or_long_values() {
+        assert_eq!(
+            Config::default().ui.status_icons,
+            StatusIconsConfig::default()
+        );
+
+        let config: Config = toml::from_str(
+            r#"
+[ui.status_icons]
+working = "•"
+done = "▪"
+"#,
+        )
+        .unwrap();
+        assert_eq!(config.ui.status_icons.working, Some('•'));
+        assert_eq!(config.ui.status_icons.done, Some('▪'));
+        assert_eq!(config.ui.status_icons.idle, None);
+
+        for (input, expected) in [
+            ("working = \"ab\"", "single one-column character"),
+            ("working = \"\"", "single one-column character"),
+            ("working = \"界\"", "single one-column character"),
+            ("busy = \"•\"", "unknown field"),
+        ] {
+            let error = toml::from_str::<Config>(&format!("[ui.status_icons]\n{input}\n"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{input}: {error}");
+        }
     }
 
     #[test]

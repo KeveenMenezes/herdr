@@ -138,6 +138,58 @@ fn sidebar_without_groups_is_unchanged_by_the_groups_config() {
 }
 
 #[test]
+fn member_indent_shifts_group_members_but_not_the_parent_or_loose_workspaces() {
+    let mut projected = grouped_snapshot();
+    projected.workspaces[1].tokens = vec![("role".into(), "epic".into())];
+    projected.workspaces[3].agent_status = AgentStatus::Working;
+    let row_text = |config: &Config| {
+        let mut state = state_with(config, projected.clone());
+        let frame = state.compose(106, 30).expect("frame");
+        ["ws_1", "ws_2", "ws_3", "ws_4", "ws_5"]
+            .map(|id| {
+                let rect = hit_rect(&state, id);
+                sidebar_row(&frame, rect.y, rect.width as usize)
+            })
+            .to_vec()
+    };
+    let plain_rows = row_text(&groups_config(""));
+    let indented_rows = row_text(&groups_config(
+        "member_indent = 2\nmember_indent_except = \"$role\"\n[ui.status_icons]\nworking = \"•\"\nidle = \"◦\"",
+    ));
+
+    // ws_1 / ws_3 are outside any group and ws_2 is the group's parent ($role): same columns.
+    for (index, id) in [(0, "ws_1"), (1, "ws_2"), (2, "ws_3")] {
+        let (plain_row, indented_row) = (&plain_rows[index], &indented_rows[index]);
+        assert_eq!(
+            plain_row.find(|ch: char| !ch.is_whitespace()),
+            indented_row.find(|ch: char| !ch.is_whitespace()),
+            "{id}: {plain_row:?} vs {indented_row:?}"
+        );
+    }
+    // ws_4 (task-b) and ws_5 (site) are plain members: two columns further right.
+    for (index, id) in [(3, "ws_4"), (4, "ws_5")] {
+        let (plain_row, indented_row) = (&plain_rows[index], &indented_rows[index]);
+        let column = |row: &str| row.chars().position(|ch| !ch.is_whitespace());
+        assert_eq!(
+            column(indented_row),
+            column(plain_row).map(|column| column + 2),
+            "{id}: {plain_row:?} vs {indented_row:?}"
+        );
+    }
+    assert!(
+        indented_rows[3].contains("• task-b"),
+        "{:?}",
+        indented_rows[3]
+    );
+    assert!(
+        indented_rows[1].contains("◦ task-a"),
+        "{:?}",
+        indented_rows[1]
+    );
+    assert!(plain_rows[3].contains("● task-b"), "{:?}", plain_rows[3]);
+}
+
+#[test]
 fn clicking_a_group_header_collapses_and_opens_it() {
     let config = groups_config("");
     let mut state = state_with(&config, grouped_snapshot());

@@ -370,6 +370,19 @@ status_indicators = "symbols"
 
 The symbols are static, so this option does not enable spinner animation.
 
+To pick the glyph for a single state, set it in `[ui.status_icons]`. Each value is one character that takes one column; a state left out keeps the glyph of `status_indicators`, and every state keeps its color. The icon changes everywhere it is drawn: Space and Agent rows, group headers, and the mobile layout.
+
+```toml
+[ui.status_icons]
+working = "•"
+blocked = "×"
+done = "▪"
+idle = "◦"
+unknown = "·"
+```
+
+Pick glyphs that your terminal font has: a glyph the font lacks comes from a fallback font and can be drawn wider than its cell.
+
 ### Sidebar row layouts
 
 The expanded desktop sidebar renders each inner array in `rows` as one line. These are the complete default layouts:
@@ -535,11 +548,15 @@ header = [
 ]
 gap = 1
 auto_collapse_after = "8h"
+member_indent = 2
+member_indent_except = "$role"
 ```
 
 `header` accepts `group` (the group name), `fill`, `state_icon` (the most urgent state among the members), and `$name` values reported for the group with `herdr group report-metadata`. Styles and rules work as in Space rows. The default header is the bold group name, a blank fill, and the state icon.
 
 `gap` adds blank rows before and after each group. It is never smaller than `[ui.sidebar.spaces] row_gap`.
+
+`member_indent` shifts the rows of each group member that many columns to the right (0 to 8, default 0), so the members read as children of the header. `member_indent_except` names a `$token`: a member that reports a non-empty value for it stays at the edge, as the group's parent. Workspaces outside a group are never shifted.
 
 Click a header, or press Enter on it in Navigate mode, to collapse or open the group. A collapsed group takes one line and leads to its first member. Manual collapses are remembered like collapsed worktree groups.
 

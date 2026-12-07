@@ -175,13 +175,77 @@ fn pane_surface_topology_signature(surface: &PaneSurfaceFrame) -> u64 {
     hash
 }
 
+/// The glyph set for agent states: the `status_indicators` style plus the per-state overrides of
+/// `[ui.status_icons]`, resolved once when the config loads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct StatusIndicators {
+    pub(crate) style: crate::config::StatusIndicatorStyle,
+    working: Option<&'static str>,
+    blocked: Option<&'static str>,
+    done: Option<&'static str>,
+    idle: Option<&'static str>,
+    unknown: Option<&'static str>,
+}
+
+impl StatusIndicators {
+    pub(crate) fn new(
+        style: crate::config::StatusIndicatorStyle,
+        icons: crate::config::StatusIconsConfig,
+    ) -> Self {
+        Self {
+            style,
+            working: icons.working.map(static_glyph),
+            blocked: icons.blocked.map(static_glyph),
+            done: icons.done.map(static_glyph),
+            idle: icons.idle.map(static_glyph),
+            unknown: icons.unknown.map(static_glyph),
+        }
+    }
+}
+
+impl From<crate::config::StatusIndicatorStyle> for StatusIndicators {
+    fn from(style: crate::config::StatusIndicatorStyle) -> Self {
+        Self {
+            style,
+            ..Self::default()
+        }
+    }
+}
+
+/// A configured glyph as a `&'static str`, so render code keeps borrowing glyphs for free. Each
+/// distinct character is leaked once and reused on every reload, so the total is bounded by the
+/// handful of glyphs a user ever configures.
+fn static_glyph(ch: char) -> &'static str {
+    static GLYPHS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<char, &'static str>>,
+    > = std::sync::OnceLock::new();
+    let mut glyphs = GLYPHS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    glyphs
+        .entry(ch)
+        .or_insert_with(|| Box::leak(ch.to_string().into_boxed_str()))
+}
+
 fn status_icon(
     status: crate::api::schema::AgentStatus,
-    style: crate::config::StatusIndicatorStyle,
+    indicators: impl Into<StatusIndicators>,
 ) -> &'static str {
     use crate::api::schema::AgentStatus;
     use crate::config::StatusIndicatorStyle;
-    match (style, status) {
+    let indicators = indicators.into();
+    let custom = match status {
+        AgentStatus::Working => indicators.working,
+        AgentStatus::Blocked => indicators.blocked,
+        AgentStatus::Done => indicators.done,
+        AgentStatus::Idle => indicators.idle,
+        AgentStatus::Unknown => indicators.unknown,
+    };
+    if let Some(glyph) = custom {
+        return glyph;
+    }
+    match (indicators.style, status) {
         (
             StatusIndicatorStyle::Dots,
             AgentStatus::Working | AgentStatus::Blocked | AgentStatus::Done,

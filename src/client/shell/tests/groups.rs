@@ -383,3 +383,19 @@ fn auto_collapse_never_collapses_the_group_with_the_focused_workspace() {
     }
     assert!(!auto_collapsed(&projected));
 }
+
+#[test]
+fn the_group_header_ends_at_the_same_column_as_its_members() {
+    let config = groups_config("");
+    let mut state = state_with(&config, grouped_snapshot());
+    let frame = state.compose(106, 30).expect("frame");
+    let first = hit_rect(&state, "ws_2");
+    let header = sidebar_row(&frame, first.y - 1, first.width as usize);
+    let member = sidebar_row(&frame, first.y, first.width as usize);
+    let last_drawn = |row: &str| row.trim_end().chars().count();
+    assert!(
+        last_drawn(&header) <= first.width as usize - 2,
+        "header {header:?} leaves the same margin as the rows"
+    );
+    assert!(last_drawn(&member) <= first.width as usize - 2, "{member:?}");
+}

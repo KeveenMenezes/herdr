@@ -884,7 +884,8 @@ pub(in crate::client::shell) fn render_group_header(
         .unwrap_or_default();
     let row = crate::ui::sidebar_group_header_row(&config.groups, group, &tokens);
     let x = line.x.saturating_add(1);
-    let width = line.right().saturating_sub(1).saturating_sub(x);
+    // Same right margin as the member rows (`render_workspace_rows`), so the header ends with them.
+    let width = line.right().saturating_sub(2).saturating_sub(x);
     let spans = crate::ui::resolved_token_spans(
         &row,
         (

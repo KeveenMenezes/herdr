@@ -1129,6 +1129,32 @@ fn sidebar_focus_mode_says_so_when_nothing_needs_you() {
 }
 
 #[test]
+fn sidebar_focus_mode_says_so_under_the_focused_space_when_nothing_else_needs_you() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(workspaces(3)));
+    state.set_pane_surface(surface());
+    state.invoke_action_on_request(crate::input::KeybindAction::ToggleSidebarFocus);
+    let frame = state.compose(100, 28).unwrap();
+    assert_eq!(local_workspace_hits(&state), ["ws_1"]);
+    let focused = state.hits.workspaces[0].rect;
+    let rows = frame_rows(&frame);
+    let placeholder = rows
+        .iter()
+        .position(|row| row.contains("nothing needs you"))
+        .expect("placeholder shown");
+    assert!(placeholder as u16 > focused.y, "under the focused space");
+
+    let mut needy = workspaces(3);
+    needy.workspaces[2].agent_status = AgentStatus::Blocked;
+    state.set_snapshot(Box::new(needy));
+    state.set_pane_surface(surface());
+    let frame = state.compose(100, 28).unwrap();
+    assert!(!frame_rows(&frame)
+        .iter()
+        .any(|row| row.contains("nothing needs you")));
+}
+
+#[test]
 fn sidebar_focus_mode_navigation_skips_the_hidden_spaces() {
     let mut state = focus_mode_state();
     state.invoke_action_on_request(crate::input::KeybindAction::ToggleSidebarFocus);

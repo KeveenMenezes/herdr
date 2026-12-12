@@ -318,16 +318,15 @@ pub(crate) fn render_sidebar(
     let content_width = body.width.saturating_sub(u16::from(show_scrollbar));
     let now_unix = unix_now();
     let mut y = body.y;
-    if state.sidebar_focus && entries.is_empty() && !body.is_empty() {
-        put_text(
-            buffer,
-            body.x.saturating_add(1),
-            body.y,
-            body.width.saturating_sub(1),
-            "nothing needs you",
-            Style::default().fg(palette.overlay0),
-        );
-    }
+    // Focus mode keeps the focused space listed; when it is the only one and does not need the
+    // user either, say so under it.
+    let nothing_needs_you = state.sidebar_focus
+        && !entries.iter().any(|entry| {
+            snapshot
+                .workspaces
+                .get(entry.index)
+                .is_some_and(|workspace| workspace_needs_you(snapshot, workspace))
+        });
     for (entry_position, entry) in entries.iter().enumerate().skip(*state.workspace_scroll) {
         let Some(workspace) = snapshot.workspaces.get(entry.index) else {
             continue;
@@ -409,6 +408,23 @@ pub(crate) fn render_sidebar(
         });
         let gap = entry_gap(entry, entries.get(entry_position + 1), config);
         y = y.saturating_add(row_height + gap);
+    }
+    if nothing_needs_you {
+        let line = if entries.is_empty() {
+            y
+        } else {
+            y.saturating_add(1)
+        };
+        if line < body.bottom() {
+            put_text(
+                buffer,
+                body.x.saturating_add(1),
+                line,
+                body.width.saturating_sub(1),
+                "nothing needs you",
+                Style::default().fg(palette.overlay0),
+            );
+        }
     }
 
     if show_scrollbar {

@@ -1004,7 +1004,8 @@ pub(super) struct WorkspaceEntry {
     pub(super) group: Option<String>,
     /// The group header line is drawn above this entry (the group's first member).
     pub(super) group_header: bool,
-    /// The group is collapsed: only its header is drawn, standing for the first member.
+    /// The group is collapsed: only its header is drawn, standing for the first member. A collapsed
+    /// group with a focused member is drawn as its header and that member instead (not this flag).
     pub(super) group_collapsed: bool,
 }
 

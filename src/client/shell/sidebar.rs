@@ -599,11 +599,17 @@ pub(crate) fn workspace_entries(
                 continue;
             };
             if collapsed_groups.contains(&group_collapse_key(group)) {
+                // A collapsed group never hides the focused workspace: the header stays and the
+                // focused member shows under it, like a collapsed worktree keeps its active child.
+                let focused = group_members
+                    .iter()
+                    .copied()
+                    .find(|member| snapshot.workspaces[*member].focused);
                 entries.push(WorkspaceEntry {
-                    index,
+                    index: focused.unwrap_or(index),
                     group: Some(group.to_string()),
                     group_header: true,
-                    group_collapsed: true,
+                    group_collapsed: focused.is_none(),
                     ..WorkspaceEntry::default()
                 });
                 continue;
@@ -707,7 +713,8 @@ fn group_member_needs_attention(workspace: &ClientShellWorkspace) -> bool {
 
 /// When the group qualifies for `auto_collapse_after` right now, the start of its quiet stretch
 /// (the latest time any member was busy). Every member must report an idle time older than the
-/// threshold, and none may be working, blocked, done and unseen, or carry a `$needs_you` value.
+/// threshold, and none may be focused, working, blocked, done and unseen, or carry a `$needs_you`
+/// value: the group the user is in never collapses under them.
 pub(in crate::client::shell) fn group_quiet_since(
     snapshot: &ClientShellSnapshot,
     group: &str,
@@ -721,7 +728,7 @@ pub(in crate::client::shell) fn group_quiet_since(
         .iter()
         .filter(|workspace| workspace.group.as_deref() == Some(group))
     {
-        if group_member_needs_attention(workspace) {
+        if workspace.focused || group_member_needs_attention(workspace) {
             return None;
         }
         let idle_since = workspace.idle_since?;

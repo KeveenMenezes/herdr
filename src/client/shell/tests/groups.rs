@@ -326,3 +326,60 @@ fn enter_on_a_collapsed_group_header_opens_it_and_keeps_navigating() {
     state.compose(106, 30).expect("frame");
     assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_4", "ws_3", "ws_5"]);
 }
+
+fn focused_by(state: &mut ClientShellState, action: crate::input::KeybindAction) -> Option<String> {
+    let outcome = state.invoke_action_on_request(action);
+    outcome.actions.iter().find_map(|action| match action {
+        ClientShellAction::Endpoint { request, .. } => match &request.method {
+            crate::api::schema::Method::WorkspaceFocus(target) => Some(target.workspace_id.clone()),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// grouped_snapshot with the focus on env's second member (ws_4) instead of ws_1.
+fn focused_in_group_snapshot() -> ClientShellSnapshot {
+    let mut projected = grouped_snapshot();
+    for workspace in &mut projected.workspaces {
+        workspace.focused = workspace.workspace_id == "ws_4";
+    }
+    projected.focused_workspace_id = Some("ws_4".into());
+    projected
+}
+
+#[test]
+fn a_collapsed_group_keeps_its_focused_member_under_the_header() {
+    let config = groups_config("");
+    let mut state = state_with(&config, focused_in_group_snapshot());
+    state.toggle_collapsed_group(&ClientEndpointId::Local, "group:env".into());
+    let frame = state.compose(106, 30).expect("frame");
+
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_4", "ws_3", "ws_5"]);
+    let focused = hit_rect(&state, "ws_4");
+    assert_eq!(focused.height, 1, "the member row, not the header");
+    assert!(sidebar_row(&frame, focused.y - 1, focused.width as usize).contains("env─"));
+    assert!(sidebar_row(&frame, focused.y, focused.width as usize).contains("task-b"));
+    assert!(!frame_rows(&frame).iter().any(|row| row.contains("task-a")));
+
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::NextWorkspace).as_deref(),
+        Some("ws_3"),
+        "next goes to the row below the focused member"
+    );
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::PreviousWorkspace).as_deref(),
+        Some("ws_1")
+    );
+}
+
+#[test]
+fn auto_collapse_never_collapses_the_group_with_the_focused_workspace() {
+    let now = super::super::sidebar::unix_now();
+    let mut projected = quiet_snapshot_at(now, [10, 9]);
+    assert!(auto_collapsed(&projected));
+    for workspace in &mut projected.workspaces {
+        workspace.focused = workspace.workspace_id == "ws_2";
+    }
+    assert!(!auto_collapsed(&projected));
+}

@@ -1293,6 +1293,15 @@ impl ClientShellState {
     ) -> Vec<WorkspaceEntry> {
         if self.mobile_layout_active() {
             render::workspace_entries(snapshot, &HashSet::new())
+        } else if self.sidebar_collapsed && !self.sidebar_focus {
+            // The narrow sidebar numbers the spaces in their own order, ungrouped: `prefix+N`
+            // and previous/next follow those numbers while it is the one on screen.
+            (0..snapshot.workspaces.len())
+                .map(|index| WorkspaceEntry {
+                    index,
+                    ..WorkspaceEntry::default()
+                })
+                .collect()
         } else {
             render::sidebar_workspace_entries(
                 snapshot,

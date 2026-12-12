@@ -399,3 +399,44 @@ fn the_group_header_ends_at_the_same_column_as_its_members() {
     );
     assert!(last_drawn(&member) <= first.width as usize - 2, "{member:?}");
 }
+
+#[test]
+fn the_narrow_sidebar_numbers_spaces_like_prefix_and_number() {
+    let config = groups_config("");
+    let mut state = state_with(&config, grouped_snapshot());
+    state.toggle_collapsed_group(&ClientEndpointId::Local, "group:env".into());
+    state.sidebar_collapsed = true;
+    let frame = state.compose(106, 30).expect("frame");
+
+    assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_3", "ws_4", "ws_5"]);
+    let third = hit_rect(&state, "ws_3");
+    assert!(
+        sidebar_row(&frame, third.y, third.width as usize).starts_with('3'),
+        "{:?}",
+        sidebar_row(&frame, third.y, third.width as usize)
+    );
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::SwitchWorkspace(2)).as_deref(),
+        Some("ws_3"),
+        "prefix+3 is the row numbered 3"
+    );
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::NextWorkspace).as_deref(),
+        Some("ws_2"),
+        "next follows the numbers too"
+    );
+
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::SwitchWorkspace(3)).as_deref(),
+        Some("ws_4"),
+        "a member of the collapsed group keeps its number in the narrow sidebar"
+    );
+
+    // With the full sidebar back, prefix+N follows its grouped list (env collapsed) again.
+    state.sidebar_collapsed = false;
+    state.compose(106, 30).expect("frame");
+    assert_eq!(
+        focused_by(&mut state, crate::input::KeybindAction::SwitchWorkspace(3)).as_deref(),
+        Some("ws_5")
+    );
+}

@@ -397,7 +397,10 @@ fn the_group_header_ends_at_the_same_column_as_its_members() {
         last_drawn(&header) <= first.width as usize - 2,
         "header {header:?} leaves the same margin as the rows"
     );
-    assert!(last_drawn(&member) <= first.width as usize - 2, "{member:?}");
+    assert!(
+        last_drawn(&member) <= first.width as usize - 2,
+        "{member:?}"
+    );
 }
 
 #[test]
@@ -438,5 +441,39 @@ fn the_narrow_sidebar_numbers_spaces_like_prefix_and_number() {
     assert_eq!(
         focused_by(&mut state, crate::input::KeybindAction::SwitchWorkspace(3)).as_deref(),
         Some("ws_5")
+    );
+}
+
+#[test]
+fn crossing_an_idle_threshold_asks_for_a_repaint_once() {
+    let config: Config = toml::from_str(
+        "[ui.sidebar.spaces]\ndim_idle_after = \"1h\"\n[ui.sidebar.groups]\nauto_collapse_after = \"8h\"\n",
+    )
+    .expect("config");
+    let now = 1_000_000;
+    let mut projected = grouped_snapshot();
+    projected.workspaces[1].idle_since = Some(now - 3600 + 5); // dims 5 s from now
+    projected.workspaces[3].idle_since = Some(now - 8 * 3600 + 20); // group collapses in 20 s
+    let mut state = state_with(&config, projected);
+
+    assert!(
+        !state.tick_idle_thresholds_at(now),
+        "the first tick only starts the clock"
+    );
+    assert!(!state.tick_idle_thresholds_at(now), "same second");
+    assert!(!state.tick_idle_thresholds_at(now + 4));
+    assert!(state.tick_idle_thresholds_at(now + 5), "ws_2 dims");
+    assert!(
+        !state.tick_idle_thresholds_at(now + 6),
+        "already repainted for it"
+    );
+    assert!(state.tick_idle_thresholds_at(now + 30), "env collapses");
+    assert!(!state.tick_idle_thresholds_at(now + 31));
+
+    let mut quiet = state_with(&groups_config(""), grouped_snapshot());
+    quiet.tick_idle_thresholds_at(now);
+    assert!(
+        !quiet.tick_idle_thresholds_at(now + 9_999),
+        "no thresholds configured"
     );
 }

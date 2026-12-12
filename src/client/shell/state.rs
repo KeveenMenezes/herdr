@@ -892,6 +892,9 @@ pub(crate) struct ClientShellState {
     /// Named groups the user opened while `auto_collapse_after` had collapsed them, with the
     /// quiet stretch they were opened in. The group collapses again after its next active spell.
     pub(super) opened_groups: HashMap<ClientEndpointId, HashMap<String, u64>>,
+    /// Unix second up to which `tick_idle_thresholds` has looked for `dim_idle_after` and
+    /// `auto_collapse_after` crossings (0 before the first tick).
+    pub(super) idle_thresholds_checked_at: u64,
     pub(super) workspace_scroll: usize,
     pub(super) agent_scroll: usize,
     pub(super) pending_agent_reveal: Option<(ClientEndpointId, String)>,
@@ -1063,6 +1066,7 @@ impl ClientShellState {
             sidebar_collapsed,
             sidebar_collapsed_manual: preferences.sidebar_collapsed.is_some(),
             sidebar_focus: false,
+            idle_thresholds_checked_at: 0,
             sidebar_width,
             sidebar_width_manual: preferences.sidebar_width.is_some(),
             sidebar_section_split,
@@ -1940,6 +1944,55 @@ impl ClientShellState {
         });
         self.copy_feedback_deadline = Some(now + std::time::Duration::from_secs(2));
         true
+    }
+
+    /// Whether a workspace crossed `dim_idle_after` or `auto_collapse_after` since the last
+    /// check: nothing else repaints a still screen when a space goes quiet long enough to dim
+    /// or its group to collapse. Looks at most once a second.
+    pub(crate) fn tick_idle_thresholds(&mut self) -> bool {
+        self.tick_idle_thresholds_at(super::sidebar::unix_now())
+    }
+
+    pub(super) fn tick_idle_thresholds_at(&mut self, now_unix: u64) -> bool {
+        let checked_at = self.idle_thresholds_checked_at;
+        if now_unix <= checked_at {
+            return false;
+        }
+        self.idle_thresholds_checked_at = now_unix;
+        if checked_at == 0 {
+            return false;
+        }
+        let thresholds = [
+            self.config.spaces.dim_idle_after,
+            self.config.groups.auto_collapse_after,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|threshold| threshold.as_secs())
+        .collect::<Vec<_>>();
+        if thresholds.is_empty() {
+            return false;
+        }
+        let snapshots = self
+            .endpoints
+            .iter()
+            .filter_map(|endpoint| endpoint.snapshot.as_deref())
+            .chain(self.snapshot.as_deref());
+        for snapshot in snapshots {
+            for idle_since in snapshot
+                .workspaces
+                .iter()
+                .filter_map(|workspace| workspace.idle_since)
+            {
+                if thresholds.iter().any(|threshold| {
+                    let crossing = idle_since.saturating_add(*threshold);
+                    checked_at < crossing && crossing <= now_unix
+                }) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub(crate) fn tick_copy_feedback(&mut self, now: std::time::Instant) -> bool {

@@ -147,7 +147,8 @@ impl WindowTitleTemplate {
     /// use them render exactly as before. Text
     /// before the first token and after the last one always stays, so
     /// `herdr · {group} · {workspace} · {$stage}` renders `herdr · w3` outside a group
-    /// and task, and `[{pane}]` still renders `[]`.
+    /// and task, and `[{pane}]` still renders `[]`. A bracket that wraps a dropped token
+    /// goes with it: `{workspace} [{$stage}]` renders `w3`, not `w3]`.
     pub fn render(&self, mut resolve: impl FnMut(&WindowTitleToken, &mut String)) -> String {
         let first_token = self
             .parts
@@ -161,9 +162,15 @@ impl WindowTitleTemplate {
         let mut rendered_token = false;
         let mut separator: Option<&str> = None;
         let mut value = String::new();
+        // The closing bracket owed by a dropped token, stripped from the next literal.
+        let mut drop_closer: Option<char> = None;
         for (index, part) in self.parts.iter().enumerate() {
             match part {
                 WindowTitlePart::Literal(literal) => {
+                    let literal = match drop_closer.take() {
+                        Some(closer) => literal.strip_prefix(closer).unwrap_or(literal),
+                        None => literal.as_str(),
+                    };
                     let outside = first_token.is_none_or(|first| index < first)
                         || last_token.is_none_or(|last| index > last);
                     if outside {
@@ -179,6 +186,23 @@ impl WindowTitleTemplate {
                     // original tokens keep their literal text even when empty, so
                     // existing templates render exactly as before.
                     if value.is_empty() && token.is_optional() {
+                        drop_closer = match separator {
+                            Some(pending) => {
+                                let closer = pending.chars().last().and_then(closing_bracket);
+                                if closer.is_some() {
+                                    separator = Some(&pending[..pending.len() - 1]);
+                                }
+                                closer
+                            }
+                            None if !rendered_token => {
+                                let closer = title.chars().last().and_then(closing_bracket);
+                                if closer.is_some() {
+                                    title.pop();
+                                }
+                                closer
+                            }
+                            None => None,
+                        };
                         continue;
                     }
                     if rendered_token {
@@ -191,6 +215,18 @@ impl WindowTitleTemplate {
             }
         }
         title
+    }
+}
+
+fn closing_bracket(opening: char) -> Option<char> {
+    match opening {
+        '[' => Some(']'),
+        '(' => Some(')'),
+        '{' => Some('}'),
+        '<' => Some('>'),
+        '«' => Some('»'),
+        '“' => Some('”'),
+        _ => None,
     }
 }
 
@@ -285,6 +321,35 @@ mod tests {
             "w3"
         );
         assert_eq!(render_with("[{pane}]", &[]), "[]");
+        assert_eq!(
+            render_with("{workspace} [{$stage}]", &[("workspace", "w3")]),
+            "w3"
+        );
+        assert_eq!(
+            render_with(
+                "{workspace} [{$stage}]",
+                &[("workspace", "w3"), ("$stage", "build")]
+            ),
+            "w3 [build]"
+        );
+        assert_eq!(
+            render_with(
+                "{workspace} ({group}) · {pane}",
+                &[("workspace", "w3"), ("pane", "p")]
+            ),
+            "w3 · p"
+        );
+        assert_eq!(
+            render_with("[{$stage}] {workspace}", &[("workspace", "w3")]),
+            "w3"
+        );
+        assert_eq!(
+            render_with(
+                "[{$stage}] {workspace}",
+                &[("workspace", "w3"), ("$stage", "b")]
+            ),
+            "[b] w3"
+        );
         assert_eq!(
             render_with("{group}/{workspace}/{pane}", &[("group", "g")]),
             "g//"

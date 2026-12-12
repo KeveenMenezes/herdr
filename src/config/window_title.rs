@@ -188,9 +188,11 @@ impl WindowTitleTemplate {
                     if value.is_empty() && token.is_optional() {
                         drop_closer = match separator {
                             Some(pending) => {
-                                let closer = pending.chars().last().and_then(closing_bracket);
-                                if closer.is_some() {
-                                    separator = Some(&pending[..pending.len() - 1]);
+                                let opener = pending.chars().last();
+                                let closer = opener.and_then(closing_bracket);
+                                if let Some(opener) = opener.filter(|_| closer.is_some()) {
+                                    // the opener may be multibyte (« “): cut by its UTF-8 length
+                                    separator = Some(&pending[..pending.len() - opener.len_utf8()]);
                                 }
                                 closer
                             }
@@ -338,6 +340,26 @@ mod tests {
                 &[("workspace", "w3"), ("pane", "p")]
             ),
             "w3 · p"
+        );
+        // multibyte openers (« “) drop whole, as separator or as leading literal
+        assert_eq!(
+            render_with("{workspace} «{$stage}»", &[("workspace", "w3")]),
+            "w3"
+        );
+        assert_eq!(
+            render_with("{workspace} “{$stage}”", &[("workspace", "w3")]),
+            "w3"
+        );
+        assert_eq!(
+            render_with(
+                "{workspace} «{$stage}»",
+                &[("workspace", "w3"), ("$stage", "build")]
+            ),
+            "w3 «build»"
+        );
+        assert_eq!(
+            render_with("«{$stage}» {workspace}", &[("workspace", "w3")]),
+            "w3"
         );
         assert_eq!(
             render_with("[{$stage}] {workspace}", &[("workspace", "w3")]),

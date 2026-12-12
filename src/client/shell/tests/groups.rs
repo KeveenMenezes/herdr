@@ -477,3 +477,42 @@ fn crossing_an_idle_threshold_asks_for_a_repaint_once() {
         "no thresholds configured"
     );
 }
+
+#[test]
+fn a_worktree_child_in_a_named_group_gives_its_parent_no_chevron_or_status() {
+    let config = groups_config("");
+    let mut projected = grouped_snapshot();
+    for (index, linked) in [(0, false), (3, true)] {
+        projected.workspaces[index].worktree = Some(ClientShellWorktree {
+            key: "repo".into(),
+            label: "repo".into(),
+            is_linked_worktree: linked,
+        });
+    }
+    projected.workspaces[3].agent_status = AgentStatus::Blocked;
+    let mut state = state_with(&config, projected);
+    state.collapsed_groups.insert("repo".into());
+    let frame = state.compose(106, 30).expect("frame");
+
+    let parent = state
+        .hits
+        .workspaces
+        .iter()
+        .find(|hit| hit.workspace_id == "ws_1")
+        .expect("parent row");
+    assert!(
+        parent.group_toggle.is_none(),
+        "nothing to collapse under it"
+    );
+    let row = sidebar_row(&frame, parent.rect.y, parent.rect.width as usize);
+    assert!(!row.contains('▸') && !row.contains('▾'), "{row:?}");
+    assert_eq!(
+        super::super::sidebar::displayed_workspace_status(
+            state.snapshot.as_deref().unwrap(),
+            &state.snapshot.as_deref().unwrap().workspaces[0],
+            &state.collapsed_groups,
+        ),
+        AgentStatus::Idle,
+        "the grouped child's status stays with its group"
+    );
+}

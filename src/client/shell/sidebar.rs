@@ -903,8 +903,14 @@ pub(in crate::client::shell) fn render_group_header(
     (line, group_collapse_key(group))
 }
 
+/// The worktree group a parent workspace collapses: only when a linked worktree of its
+/// repository is listed under it. A workspace in a named group is listed under that group
+/// instead (`workspace_entries`), so it never counts as a child here.
 fn parent_group_key(snapshot: &ClientShellSnapshot, index: usize) -> Option<String> {
     let workspace = snapshot.workspaces.get(index)?;
+    if workspace.group.is_some() {
+        return None;
+    }
     let worktree = workspace.worktree.as_ref()?;
     if worktree.is_linked_worktree {
         return None;
@@ -913,9 +919,10 @@ fn parent_group_key(snapshot: &ClientShellSnapshot, index: usize) -> Option<Stri
         .workspaces
         .iter()
         .any(|candidate| {
-            candidate.worktree.as_ref().is_some_and(|candidate| {
-                candidate.key == worktree.key && candidate.is_linked_worktree
-            })
+            candidate.group.is_none()
+                && candidate.worktree.as_ref().is_some_and(|candidate| {
+                    candidate.key == worktree.key && candidate.is_linked_worktree
+                })
         })
         .then(|| worktree.key.clone())
 }
@@ -988,7 +995,7 @@ pub(in crate::client::shell) fn displayed_workspace_status(
     let Some(worktree) = workspace
         .worktree
         .as_ref()
-        .filter(|worktree| !worktree.is_linked_worktree)
+        .filter(|worktree| !worktree.is_linked_worktree && workspace.group.is_none())
     else {
         return workspace.agent_status;
     };
@@ -998,6 +1005,7 @@ pub(in crate::client::shell) fn displayed_workspace_status(
     snapshot
         .workspaces
         .iter()
+        .filter(|candidate| candidate.group.is_none())
         .filter(|candidate| {
             candidate.worktree.as_ref().is_some_and(|member| {
                 member.key == worktree.key

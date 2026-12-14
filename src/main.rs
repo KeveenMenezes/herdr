@@ -255,6 +255,10 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # Collapsed sidebar presentation: "compact" keeps the narrow status rail, "hidden" uses zero width.
 # sidebar_collapsed_mode = "compact"
 
+# Expand a collapsed sidebar while the workspace picker is open, so the picker walks the full list
+# (groups, focus mode) instead of the rail; it collapses again when the picker closes.
+# sidebar_reveal_on_picker = false
+
 # Terminal width at or below which Herdr uses the mobile single-column layout.
 # Increase this for foldables, tablets, or wide phone terminals.
 # mobile_width_threshold = 64

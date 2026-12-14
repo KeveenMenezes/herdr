@@ -18,6 +18,7 @@ pub(crate) struct ClientShellConfig {
     pub(super) sidebar_max_width: u16,
     pub(super) sidebar_start_collapsed: bool,
     pub(super) sidebar_collapsed_mode: SidebarCollapsedModeConfig,
+    pub(super) sidebar_reveal_on_picker: bool,
     pub(super) mobile_width_threshold: u16,
     pub(super) tab_bar_position: TabBarPositionConfig,
     pub(super) hide_tab_bar_when_single_tab: bool,
@@ -876,6 +877,9 @@ pub(crate) struct ClientShellState {
     pub(super) popup_terminal_id: Option<String>,
     pub(super) sidebar_collapsed: bool,
     pub(super) sidebar_collapsed_manual: bool,
+    /// The workspace picker expanded a collapsed sidebar (`ui.sidebar_reveal_on_picker`); it
+    /// collapses again once the picker closes. Never persisted.
+    pub(super) picker_revealed_sidebar: bool,
     /// Sidebar focus mode (`toggle_sidebar_focus`): per client and never persisted.
     pub(super) sidebar_focus: bool,
     pub(super) sidebar_width: u16,
@@ -1065,6 +1069,7 @@ impl ClientShellState {
             popup_terminal_id: None,
             sidebar_collapsed,
             sidebar_collapsed_manual: preferences.sidebar_collapsed.is_some(),
+            picker_revealed_sidebar: false,
             sidebar_focus: false,
             idle_thresholds_checked_at: 0,
             sidebar_width,
@@ -1720,6 +1725,9 @@ impl ClientShellState {
         }
         self.resume_mobile_switcher_if_ready();
         self.reconcile_input_source();
+        // A keymap change can end the picker here; the runtime sends the resize when the surface
+        // size changes, and the server's next surface replaces the current one.
+        self.settle_picker_sidebar_reveal();
     }
 
     pub(crate) fn has_presented_surface(&self) -> bool {

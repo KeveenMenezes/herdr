@@ -128,6 +128,37 @@ impl ClientShellState {
         true
     }
 
+    /// `ui.sidebar_reveal_on_picker`: the workspace picker expands a collapsed sidebar so it walks
+    /// the full list (groups, focus mode) instead of the rail. Not persisted, not a manual choice.
+    pub(super) fn reveal_sidebar_for_picker(&mut self, outcome: &mut ClientShellInput) {
+        if !self.config.sidebar_reveal_on_picker
+            || !self.sidebar_collapsed
+            || self.mobile_layout_active()
+        {
+            return;
+        }
+        self.sidebar_collapsed = false;
+        self.picker_revealed_sidebar = true;
+        self.invalidate_pane_surface();
+        outcome.resize = true;
+    }
+
+    /// Collapses the sidebar the picker expanded once the picker is over: out of Navigate, with no
+    /// dialog opened from it still showing (a cancelled close or rename returns to the picker).
+    /// Returns whether the layout changed; the caller invalidates the surface or sends the resize.
+    pub(super) fn settle_picker_sidebar_reveal(&mut self) -> bool {
+        if !self.picker_revealed_sidebar
+            || self.mode == ClientShellMode::Navigate
+            || self.overlay.is_some()
+        {
+            return false;
+        }
+        self.picker_revealed_sidebar = false;
+        self.sidebar_collapsed = true;
+        self.reveal_navigation_workspace = true;
+        true
+    }
+
     pub(super) fn move_navigate_workspace(&mut self, delta: isize) {
         let mobile = self.mobile_layout_active();
         let surface_available = self.snapshot.is_some() && self.pane_surface.is_some();

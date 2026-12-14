@@ -1203,3 +1203,169 @@ fn sidebar_focus_mode_ignores_collapsed_worktree_groups() {
         .iter()
         .all(|hit| hit.group_toggle.is_none()));
 }
+
+fn picker_reveal_state(compact: bool) -> ClientShellState {
+    let mut state = local_navigation_state(compact);
+    state.config.sidebar_reveal_on_picker = true;
+    state
+}
+
+fn expanded_sidebar_width(state: &ClientShellState) -> u16 {
+    state.layout(100, 28).sidebar.width
+}
+
+#[test]
+fn picker_reveals_a_collapsed_sidebar_and_collapses_it_on_esc_or_enter() {
+    let expanded = expanded_sidebar_width(&local_navigation_state(false));
+    for accept in [false, true] {
+        let mut state = picker_reveal_state(true);
+        let rail = expanded_sidebar_width(&state);
+        assert!(rail < expanded);
+
+        enter_navigation(&mut state);
+        assert!(!state.sidebar_collapsed);
+        assert!(state.picker_revealed_sidebar);
+        assert!(!state.sidebar_collapsed_manual);
+        assert_eq!(expanded_sidebar_width(&state), expanded);
+        state.set_pane_surface(surface());
+        state.compose(100, 28).unwrap();
+        assert!(workspace_rect(&state, &ClientEndpointId::Local, "ws_1").width > rail);
+
+        let outcome = if accept {
+            preview_key(&mut state, b"\x1b[B");
+            state.handle_input_bytes(b"\r")
+        } else {
+            state.handle_input_bytes(b"\x1b")
+        };
+        assert_eq!(state.mode, ClientShellMode::Terminal, "accept={accept}");
+        assert!(state.sidebar_collapsed, "accept={accept}");
+        assert!(!state.picker_revealed_sidebar);
+        assert!(!state.sidebar_collapsed_manual);
+        assert!(outcome.resize && outcome.repaint, "accept={accept}");
+        assert_eq!(expanded_sidebar_width(&state), rail);
+    }
+}
+
+#[test]
+fn picker_sidebar_collapses_again_when_a_click_ends_navigation() {
+    // A click ends navigation while it previews another machine's workspace.
+    let (mut state, _) = state_with_remote();
+    state.config.sidebar_reveal_on_picker = true;
+    state.sidebar_collapsed = true;
+    state.compose(100, 28).unwrap();
+    enter_navigation(&mut state);
+    assert!(state.picker_revealed_sidebar);
+    preview_key(&mut state, b"\x1b[B");
+    state.set_pane_surface(surface());
+    state.compose(100, 28).unwrap();
+    let rect = state.hits.panes[0].inner_rect;
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind,
+            column: rect.x + 2,
+            row: rect.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+    }
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(state.sidebar_collapsed);
+    assert!(!state.picker_revealed_sidebar);
+}
+
+#[test]
+fn picker_sidebar_collapses_when_a_snapshot_ends_navigation() {
+    let mut state = picker_reveal_state(true);
+    enter_navigation(&mut state);
+    assert!(!state.sidebar_collapsed);
+    state.mode = ClientShellMode::Terminal;
+    state.set_snapshot(Box::new(workspaces(3)));
+    assert!(state.sidebar_collapsed);
+    assert!(!state.picker_revealed_sidebar);
+}
+
+#[test]
+fn picker_leaves_the_sidebar_alone_when_open_disabled_or_mobile() {
+    // Open sidebar: nothing changes and it stays open afterwards.
+    let mut state = picker_reveal_state(false);
+    enter_navigation(&mut state);
+    assert!(!state.sidebar_collapsed);
+    assert!(!state.picker_revealed_sidebar);
+    state.handle_input_bytes(b"\x1b");
+    assert!(!state.sidebar_collapsed);
+
+    // Option off (the default): the picker walks the rail, as upstream.
+    let mut state = local_navigation_state(true);
+    assert!(!state.config.sidebar_reveal_on_picker);
+    enter_navigation(&mut state);
+    assert!(state.sidebar_collapsed);
+    assert!(!state.picker_revealed_sidebar);
+
+    // Mobile layout has its own switcher.
+    let mut state = picker_reveal_state(true);
+    state.compose(60, 28).unwrap();
+    assert!(state.mobile_layout_active());
+    let outcome = state.handle_input_bytes(&[0x02]);
+    assert!(outcome.repaint);
+    state.handle_input_bytes(b"w");
+    assert_eq!(state.mode, ClientShellMode::Navigate);
+    assert!(state.sidebar_collapsed);
+    assert!(!state.picker_revealed_sidebar);
+}
+
+#[test]
+fn toggle_sidebar_during_the_picker_is_the_users_choice() {
+    let mut state = picker_reveal_state(true);
+    enter_navigation(&mut state);
+    for _ in 0..2 {
+        let mut outcome = ClientShellInput::default();
+        state.record_binding(
+            crate::input::KeybindMatch::Action(crate::input::KeybindAction::ToggleSidebar),
+            &mut outcome,
+        );
+        assert!(!state.picker_revealed_sidebar);
+        assert!(state.sidebar_collapsed_manual);
+    }
+    assert!(!state.sidebar_collapsed);
+    state.mode = ClientShellMode::Navigate;
+    state.handle_input_bytes(b"\x1b");
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(!state.sidebar_collapsed, "the user reopened it");
+}
+
+#[test]
+fn picker_expansion_is_never_stored_as_a_preference() {
+    let path = std::env::temp_dir().join(format!(
+        "herdr-shell-picker-reveal-{}-{}.json",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos()
+    ));
+    let config =
+        ClientShellConfig::from_config(&Config::default()).with_preferences_path(path.clone());
+    let mut state = ClientShellState::new(config);
+    state.config.sidebar_reveal_on_picker = true;
+    state.set_snapshot(Box::new(workspaces(3)));
+    state.set_pane_surface(surface());
+    state.compose(100, 28).unwrap();
+    let mut outcome = ClientShellInput::default();
+    state.record_binding(
+        crate::input::KeybindMatch::Action(crate::input::KeybindAction::ToggleSidebar),
+        &mut outcome,
+    );
+    assert!(state.sidebar_collapsed && state.sidebar_collapsed_manual);
+
+    enter_navigation(&mut state);
+    assert!(!state.sidebar_collapsed);
+    // Anything that stores chrome preferences mid-picker keeps the collapsed choice.
+    state.persist_chrome_preferences(&mut ClientShellInput::default());
+    let reloaded = ClientShellState::new(
+        ClientShellConfig::from_config(&Config::default()).with_preferences_path(path.clone()),
+    );
+    assert!(reloaded.sidebar_collapsed);
+    std::fs::remove_file(path).expect("remove picker reveal preferences");
+}

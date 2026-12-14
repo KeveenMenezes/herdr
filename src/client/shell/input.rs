@@ -372,6 +372,12 @@ impl ClientShellState {
             self.reconcile_input_source();
         }
         outcome.repaint |= self.resume_mobile_switcher_if_ready();
+        // Every way out of the picker (Esc, Enter, a click, a binding) passes through here.
+        if self.settle_picker_sidebar_reveal() {
+            self.invalidate_pane_surface();
+            outcome.repaint = true;
+            outcome.resize = true;
+        }
         outcome
     }
 

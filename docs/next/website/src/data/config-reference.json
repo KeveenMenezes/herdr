@@ -930,6 +930,12 @@
           ]
         },
         {
+          "key": "ui.sidebar_reveal_on_picker",
+          "type": "boolean",
+          "default": "false",
+          "description": "Expand a collapsed sidebar while the workspace picker is open, so it navigates the full list instead of the rail, and collapse it again when the picker closes."
+        },
+        {
           "key": "ui.mobile_width_threshold",
           "type": "integer",
           "default": "64",

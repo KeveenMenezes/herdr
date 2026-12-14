@@ -24,6 +24,8 @@ impl ClientShellState {
                 outcome.detach = true;
             }
             crate::input::KeybindMatch::Action(crate::input::KeybindAction::ToggleSidebar) => {
+                // A toggle while the picker holds the sidebar open is the user's own choice.
+                self.picker_revealed_sidebar = false;
                 self.sidebar_collapsed = !self.sidebar_collapsed;
                 self.sidebar_collapsed_manual = true;
                 self.reveal_navigation_workspace = true;
@@ -174,6 +176,7 @@ impl ClientShellState {
                     self.mode = ClientShellMode::Navigate;
                     self.navigate_workspace_id = self.focused_navigation_target();
                     self.reveal_navigation_workspace = true;
+                    self.reveal_sidebar_for_picker(outcome);
                     outcome.repaint = true;
                     return;
                 }

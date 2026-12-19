@@ -684,6 +684,7 @@ impl ClientShellState {
                 }
                 if self.config.keybinds.matches_prefix(key) {
                     self.mode = ClientShellMode::Prefix;
+                    self.prefix_from_picker = false;
                     outcome.repaint = true;
                     return None;
                 }
@@ -697,9 +698,13 @@ impl ClientShellState {
                 } else {
                     ClientShellMode::Terminal
                 };
+                let from_picker = std::mem::take(&mut self.prefix_from_picker);
                 if self.config.keybinds.matches_prefix(key) {
                     self.mode = return_mode;
                     outcome.repaint = true;
+                    if from_picker {
+                        return None;
+                    }
                     return self.focused_pane_id().map(ClientInputTarget::Pane);
                 }
                 if key.code == KeyCode::Esc {
@@ -712,6 +717,17 @@ impl ClientShellState {
                 {
                     self.mode = return_mode;
                     outcome.repaint = true;
+                    // The picker binding pressed again from the picker closes it: a toggle.
+                    if from_picker
+                        && matches!(
+                            binding,
+                            crate::input::KeybindMatch::Action(
+                                crate::input::KeybindAction::WorkspacePicker
+                            )
+                        )
+                    {
+                        return None;
+                    }
                     self.record_binding(binding, outcome);
                     return None;
                 }
@@ -735,6 +751,7 @@ impl ClientShellState {
                     && self.config.keybinds.matches_prefix(key)
                 {
                     self.mode = ClientShellMode::Prefix;
+                    self.prefix_from_picker = false;
                     outcome.repaint = true;
                 } else {
                     self.route_copy_mode_key(key, outcome);
@@ -762,8 +779,16 @@ impl ClientShellState {
         use crate::input::{KeybindAction, KeybindDispatch, KeybindMatch};
 
         self.pending_workspace_highlight = None;
-        if key.code == KeyCode::Esc || self.config.keybinds.matches_prefix(key) {
+        if key.code == KeyCode::Esc {
             self.cancel_navigate(outcome);
+            return;
+        }
+        if self.config.keybinds.matches_prefix(key) {
+            // Leave the picker and read the next key as a prefix binding, so a prefix binding
+            // pressed from the picker runs instead of its key falling through to the pane.
+            self.cancel_navigate(outcome);
+            self.mode = ClientShellMode::Prefix;
+            self.prefix_from_picker = true;
             return;
         }
 

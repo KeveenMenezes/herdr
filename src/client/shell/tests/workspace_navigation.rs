@@ -1369,3 +1369,114 @@ fn picker_expansion_is_never_stored_as_a_preference() {
     assert!(reloaded.sidebar_collapsed);
     std::fs::remove_file(path).expect("remove picker reveal preferences");
 }
+
+fn assert_nothing_reached_the_pane(outcome: &ClientShellInput, step: &str) {
+    assert!(
+        outcome.requests.is_empty(),
+        "{step}: {:?}",
+        outcome.requests
+    );
+    assert!(outcome.actions.is_empty(), "{step}");
+}
+
+#[test]
+fn picker_binding_pressed_again_closes_the_picker_without_typing() {
+    let mut state = local_navigation_state(false);
+    enter_navigation(&mut state);
+    preview_key(&mut state, b"\x1b[B");
+
+    let prefix = state.handle_input_bytes(&[0x02]);
+    assert_nothing_reached_the_pane(&prefix, "prefix");
+    assert_eq!(state.mode, ClientShellMode::Prefix);
+    assert!(state.navigate_workspace_id.is_none());
+
+    let picker = state.handle_input_bytes(b"w");
+    assert_nothing_reached_the_pane(&picker, "w");
+    assert!(picker.repaint);
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(state.navigate_workspace_id.is_none());
+    assert!(!state.prefix_from_picker);
+
+    // The same sequence from the terminal opens the picker again.
+    enter_navigation(&mut state);
+}
+
+#[test]
+fn picker_toggle_also_works_when_both_keys_arrive_in_one_read() {
+    let mut state = local_navigation_state(false);
+    enter_navigation(&mut state);
+
+    let outcome = state.handle_input_bytes(b"\x02w");
+
+    assert_nothing_reached_the_pane(&outcome, "prefix w");
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+}
+
+#[test]
+fn another_prefix_binding_from_the_picker_runs_it() {
+    let mut state = local_navigation_state(false);
+    enter_navigation(&mut state);
+    assert!(!state.sidebar_collapsed);
+
+    let outcome = state.handle_input_bytes(b"\x02b");
+
+    assert!(outcome.requests.is_empty(), "{:?}", outcome.requests);
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(state.navigate_workspace_id.is_none());
+    assert!(state.sidebar_collapsed, "prefix+b toggled the sidebar");
+}
+
+#[test]
+fn unbound_key_or_prefix_again_after_the_picker_prefix_only_closes() {
+    for (key, label) in [
+        (&b"\x02y"[..], "unbound"),
+        (&b"\x02\x02"[..], "prefix twice"),
+    ] {
+        let mut state = local_navigation_state(false);
+        enter_navigation(&mut state);
+
+        let outcome = state.handle_input_bytes(key);
+
+        assert_nothing_reached_the_pane(&outcome, label);
+        assert_eq!(state.mode, ClientShellMode::Terminal, "{label}");
+        assert!(!state.prefix_from_picker, "{label}");
+    }
+}
+
+#[test]
+fn prefix_twice_outside_the_picker_still_sends_the_prefix_to_the_pane() {
+    let mut state = local_navigation_state(false);
+    enter_navigation(&mut state);
+    preview_key(&mut state, &[0x02]);
+    preview_key(&mut state, b"y");
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+
+    let outcome = state.handle_input_bytes(b"\x02\x02");
+
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(
+        matches!(
+            outcome.requests.as_slice(),
+            [ClientMessage::ClientShellPaneInput { .. }]
+        ),
+        "{:?}",
+        outcome.requests
+    );
+}
+
+#[test]
+fn picker_sidebar_collapses_when_the_picker_binding_toggles_it_closed() {
+    let mut state = picker_reveal_state(true);
+    let rail = expanded_sidebar_width(&state);
+    enter_navigation(&mut state);
+    assert!(state.picker_revealed_sidebar);
+
+    let outcome = state.handle_input_bytes(b"\x02w");
+
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(state.sidebar_collapsed);
+    assert!(!state.picker_revealed_sidebar);
+    assert!(!state.sidebar_collapsed_manual);
+    assert!(outcome.resize && outcome.repaint);
+    assert_eq!(expanded_sidebar_width(&state), rail);
+}

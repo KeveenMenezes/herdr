@@ -1375,6 +1375,38 @@ fn worktree_prepare_rejection_notice_expires() {
 }
 
 #[test]
+fn worktree_open_walks_with_j_and_k_only_outside_search() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+    let mut prepare = ClientShellInput::default();
+    state.record_binding(
+        crate::input::KeybindMatch::Action(crate::input::KeybindAction::OpenWorktree),
+        &mut prepare,
+    );
+    let [ClientShellAction::Endpoint { request, .. }] = &prepare.actions[..] else {
+        panic!("open worktree should prepare through worktree.list");
+    };
+    let request_id = request.id.clone();
+    state.handle_endpoint_result("boot-1", &request_id, Ok(worktree_list_result(None)));
+    let Some(ClientShellOverlay::WorktreeOpen(open)) = state.overlay.as_mut() else {
+        panic!("open worktree overlay");
+    };
+    open.entries = vec![open.entries[0].clone(); 3];
+    let view = |state: &ClientShellState| match &state.overlay {
+        Some(ClientShellOverlay::WorktreeOpen(open)) => (open.selected, open.query.to_string()),
+        _ => panic!("open worktree overlay"),
+    };
+    for (key, selected) in [(b"j", 1), (b"j", 2), (b"k", 1)] {
+        state.handle_input_bytes(key);
+        assert_eq!(view(&state), (selected, String::new()));
+    }
+    state.handle_input_bytes(b"/");
+    state.handle_input_bytes(b"j");
+    assert_eq!(view(&state).1, "j", "search types the letter");
+}
+
+#[test]
 fn worktree_open_filters_and_clicks_a_stable_public_entry() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
     state.set_snapshot(Box::new(snapshot()));

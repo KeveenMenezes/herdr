@@ -90,12 +90,59 @@ fn push_host_theme_update(
     requests.push(ClientMessage::ClientShellHostTheme { update });
 }
 
+/// The workspace picker's own keys, after the Neovim explorer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NavigateListKey {
+    Open,
+    Collapse,
+    Top,
+    Bottom,
+    Search,
+    Close,
+    New,
+    Rename,
+    Delete,
+}
+
+fn navigate_list_key(key: &crate::input::TerminalKey) -> Option<NavigateListKey> {
+    if is_typed_slash(key) {
+        return Some(NavigateListKey::Search);
+    }
+    [
+        ('l', KeyModifiers::empty(), NavigateListKey::Open),
+        ('h', KeyModifiers::empty(), NavigateListKey::Collapse),
+        ('g', KeyModifiers::empty(), NavigateListKey::Top),
+        ('g', KeyModifiers::SHIFT, NavigateListKey::Bottom),
+        ('q', KeyModifiers::empty(), NavigateListKey::Close),
+        ('a', KeyModifiers::empty(), NavigateListKey::New),
+        ('r', KeyModifiers::empty(), NavigateListKey::Rename),
+        ('d', KeyModifiers::empty(), NavigateListKey::Delete),
+    ]
+    .into_iter()
+    .find_map(|(letter, modifiers, list_key)| {
+        crate::config::terminal_key_matches_combo(key, (KeyCode::Char(letter), modifiers))
+            .then_some(list_key)
+    })
+}
+
+/// Match the typed character so layouts where `/` needs Shift work when the host reports it as a
+/// shifted key (report-all panes). A shifted key needs the host's text or shifted alternate: bare
+/// `CSI 47;2u` is Shift+/, which is not `/` on most layouts.
+pub(super) fn is_typed_slash(key: &crate::input::TerminalKey) -> bool {
+    let shifted_without_evidence = key.modifiers.contains(KeyModifiers::SHIFT)
+        && key.generated_text.is_none()
+        && key.shifted_codepoint.is_none();
+    !shifted_without_evidence && crate::input::keybind_help_text_char(key) == Some('/')
+}
+
 impl ClientShellState {
     pub(crate) fn host_keyboard_report_all_requested(&self) -> bool {
+        // A rename opened from the picker keeps Navigate under it, but its field takes text: leave
+        // composed input (dead keys, IME) to the host there, as in a rename opened elsewhere.
         matches!(
             self.mode,
             ClientShellMode::Prefix | ClientShellMode::Navigate
-        )
+        ) && !matches!(self.overlay, Some(ClientShellOverlay::Rename(_)))
     }
 
     pub(crate) fn set_host_reports_key_releases(&mut self, reports: bool) {
@@ -794,6 +841,7 @@ impl ClientShellState {
         use crate::input::{KeybindAction, KeybindDispatch, KeybindMatch};
 
         self.pending_workspace_highlight = None;
+        let pending_top = std::mem::take(&mut self.navigate_pending_top);
         if key.code == KeyCode::Esc {
             self.cancel_navigate(outcome);
             return;
@@ -840,6 +888,17 @@ impl ClientShellState {
             self.accept_navigate_workspace(outcome);
             return;
         }
+        let pane_action = self.navigate_pane_action(key);
+        // Configured keys win over the picker's own keys.
+        let list_key = pane_action
+            .is_none()
+            .then(|| navigate_list_key(key))
+            .flatten();
+        if let Some(list_key) = list_key {
+            if self.route_navigate_list_key(list_key, pending_top, outcome) {
+                return;
+            }
+        }
         if self.workspace_preview_action_blocked() {
             // Bindings cannot run against a foreign preview, so Ctrl+[ has
             // nothing to lose to and cancels here the same way Esc does.
@@ -854,6 +913,10 @@ impl ClientShellState {
                 "Select an available workspace and press Enter before using workspace or pane actions",
             );
             outcome.repaint = true;
+            return;
+        }
+        if let Some(list_key) = list_key {
+            self.route_navigate_workspace_edit(list_key, outcome);
             return;
         }
 
@@ -918,26 +981,6 @@ impl ClientShellState {
             }
         }
 
-        let pane_action = [
-            (
-                &self.config.keybinds.keybinds.navigate.pane_left,
-                KeybindAction::FocusPaneLeft,
-            ),
-            (
-                &self.config.keybinds.keybinds.navigate.pane_down,
-                KeybindAction::FocusPaneDown,
-            ),
-            (
-                &self.config.keybinds.keybinds.navigate.pane_up,
-                KeybindAction::FocusPaneUp,
-            ),
-            (
-                &self.config.keybinds.keybinds.navigate.pane_right,
-                KeybindAction::FocusPaneRight,
-            ),
-        ]
-        .into_iter()
-        .find_map(|(bindings, action)| bindings.matches_direct_key(key).then_some(action));
         if let Some(action) = pane_action {
             self.record_navigate_binding(KeybindMatch::Action(action), true, outcome);
             return;
@@ -979,6 +1022,95 @@ impl ClientShellState {
         } else if is_ctrl_bracket_key(key) {
             self.cancel_navigate(outcome);
         }
+    }
+
+    fn navigate_pane_action(
+        &self,
+        key: &crate::input::TerminalKey,
+    ) -> Option<crate::input::KeybindAction> {
+        use crate::input::KeybindAction;
+
+        [
+            (
+                &self.config.keybinds.keybinds.navigate.pane_left,
+                KeybindAction::FocusPaneLeft,
+            ),
+            (
+                &self.config.keybinds.keybinds.navigate.pane_down,
+                KeybindAction::FocusPaneDown,
+            ),
+            (
+                &self.config.keybinds.keybinds.navigate.pane_up,
+                KeybindAction::FocusPaneUp,
+            ),
+            (
+                &self.config.keybinds.keybinds.navigate.pane_right,
+                KeybindAction::FocusPaneRight,
+            ),
+        ]
+        .into_iter()
+        .find_map(|(bindings, action)| bindings.matches_direct_key(key).then_some(action))
+    }
+
+    /// Keys that only walk or leave the list. They also work with another machine's workspace
+    /// selected. Returns false for the keys that edit a workspace.
+    fn route_navigate_list_key(
+        &mut self,
+        key: NavigateListKey,
+        pending_top: bool,
+        outcome: &mut ClientShellInput,
+    ) -> bool {
+        match key {
+            NavigateListKey::Open => {
+                if !self.expand_selected_group(outcome) {
+                    self.accept_navigate_workspace(outcome);
+                }
+            }
+            NavigateListKey::Collapse => self.collapse_selected_group(outcome),
+            NavigateListKey::Top if pending_top => self.select_navigate_edge(false),
+            NavigateListKey::Top => self.navigate_pending_top = true,
+            NavigateListKey::Bottom => self.select_navigate_edge(true),
+            NavigateListKey::Search => {
+                self.cancel_navigate(outcome);
+                self.open_navigator_overlay();
+                if let Some(ClientShellOverlay::Navigator(navigator)) = self.overlay.as_mut() {
+                    navigator.search_focused = true;
+                }
+            }
+            NavigateListKey::Close => self.cancel_navigate(outcome),
+            NavigateListKey::New | NavigateListKey::Rename | NavigateListKey::Delete => {
+                return false;
+            }
+        }
+        outcome.repaint = true;
+        true
+    }
+
+    fn route_navigate_workspace_edit(
+        &mut self,
+        key: NavigateListKey,
+        outcome: &mut ClientShellInput,
+    ) {
+        use crate::input::{KeybindAction, KeybindMatch};
+
+        // Rename and close keep the picker open under their dialog.
+        let (action, keep_picker) = match key {
+            NavigateListKey::New => (KeybindAction::NewWorkspace, false),
+            NavigateListKey::Rename => (KeybindAction::RenameWorkspace, true),
+            NavigateListKey::Delete => (KeybindAction::CloseWorkspace, true),
+            _ => return,
+        };
+        if keep_picker && self.selected_workspace_is_hidden() {
+            self.push_endpoint_notice(
+                ClientEndpointNoticeKind::Rejected,
+                "navigate_group_collapsed",
+                "Open the group first",
+                "Press l to open the group, then select the workspace to rename or close",
+            );
+            outcome.repaint = true;
+            return;
+        }
+        self.record_navigate_binding(KeybindMatch::Action(action), keep_picker, outcome);
     }
 
     fn cancel_navigate(&mut self, outcome: &mut ClientShellInput) {

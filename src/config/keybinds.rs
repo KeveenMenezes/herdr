@@ -60,6 +60,10 @@ impl BindingConfig {
         Self::One(value.into())
     }
 
+    pub fn many<const N: usize>(values: [&str; N]) -> Self {
+        Self::Many(values.map(str::to_owned).to_vec())
+    }
+
     pub fn empty() -> Self {
         Self::One(String::new())
     }
@@ -2137,6 +2141,36 @@ navigate_pane_down = "ctrl+j"
             diag.contains("kept keys.navigate_workspace_up")
                 && diag.contains("disabled keys.navigate_workspace_down")
         }));
+    }
+
+    #[test]
+    fn navigate_defaults_walk_with_vim_keys_and_yield_to_configured_keys() {
+        let plain = |letter| TerminalKey::new(KeyCode::Char(letter), KeyModifiers::empty());
+        let ctrl = |letter| TerminalKey::new(KeyCode::Char(letter), KeyModifiers::CONTROL);
+        let navigate = Config::default().keybinds().navigate;
+        for (bindings, letter, control) in [
+            (&navigate.workspace_up, 'k', 'p'),
+            (&navigate.workspace_down, 'j', 'n'),
+        ] {
+            assert!(bindings.matches_direct_key(&plain(letter)));
+            assert!(bindings.matches_direct_key(&ctrl(control)));
+        }
+        for (bindings, letter) in [
+            (&navigate.pane_left, 'h'),
+            (&navigate.pane_down, 'j'),
+            (&navigate.pane_up, 'k'),
+            (&navigate.pane_right, 'l'),
+        ] {
+            assert!(bindings.matches_direct_key(&ctrl(letter)));
+            assert!(!bindings.matches_direct_key(&plain(letter)));
+        }
+
+        let config: Config = toml::from_str("[keys]\nnavigate_pane_down = \"j\"\n").unwrap();
+        let navigate = config.keybinds().navigate;
+        assert!(navigate.pane_down.matches_direct_key(&plain('j')));
+        assert!(!navigate.workspace_down.matches_direct_key(&plain('j')));
+        assert!(navigate.workspace_down.matches_direct_key(&ctrl('n')));
+        assert!(config.collect_diagnostics().is_empty());
     }
 
     #[test]

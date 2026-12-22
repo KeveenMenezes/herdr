@@ -882,6 +882,8 @@ pub(crate) struct ClientShellState {
     /// The workspace picker expanded a collapsed sidebar (`ui.sidebar_reveal_on_picker`); it
     /// collapses again once the picker closes. Never persisted.
     pub(super) picker_revealed_sidebar: bool,
+    /// `g` was pressed in the workspace picker; a second `g` selects the first workspace.
+    pub(super) navigate_pending_top: bool,
     /// Prefix mode was entered from the workspace picker: the prefix key there leaves the picker
     /// and the next key is read as a prefix binding. The picker binding itself then only closes
     /// the picker (it toggles), and nothing from that sequence reaches the pane.
@@ -1092,6 +1094,7 @@ impl ClientShellState {
             sidebar_collapsed,
             sidebar_collapsed_manual: preferences.sidebar_collapsed.is_some(),
             picker_revealed_sidebar: false,
+            navigate_pending_top: false,
             prefix_from_picker: false,
             sidebar_focus: false,
             idle_thresholds_checked_at: 0,

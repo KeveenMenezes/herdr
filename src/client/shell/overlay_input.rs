@@ -605,11 +605,15 @@ impl ClientShellState {
                     self.overlay = None;
                     outcome.repaint = true;
                 }
-                KeyCode::Up => {
+                KeyCode::Up | KeyCode::Char('k')
+                    if key.code == KeyCode::Up || key.modifiers.is_empty() =>
+                {
                     self.move_context_menu_selection(-1);
                     outcome.repaint = true;
                 }
-                KeyCode::Down => {
+                KeyCode::Down | KeyCode::Char('j')
+                    if key.code == KeyCode::Down || key.modifiers.is_empty() =>
+                {
                     self.move_context_menu_selection(1);
                     outcome.repaint = true;
                 }
@@ -718,14 +722,7 @@ impl ClientShellState {
                 outcome.repaint = true;
                 return;
             }
-            // Match the typed character so layouts where `/` needs Shift work
-            // when the host reports it as a shifted key (report-all panes).
-            // A shifted key needs the host's text or shifted alternate: bare
-            // `CSI 47;2u` is Shift+/, which is not `/` on most layouts.
-            let shifted_without_evidence = key.modifiers.contains(KeyModifiers::SHIFT)
-                && key.generated_text.is_none()
-                && key.shifted_codepoint.is_none();
-            if !shifted_without_evidence && crate::input::keybind_help_text_char(key) == Some('/') {
+            if super::input::is_typed_slash(key) {
                 if let Some(ClientShellOverlay::Navigator(navigator)) = self.overlay.as_mut() {
                     navigator.search_focused = true;
                     navigator.filter = None;
@@ -887,8 +884,12 @@ impl ClientShellState {
                 self.accept_close_confirmation(outcome);
             } else if key.code == KeyCode::Esc {
                 self.overlay = None;
-                self.mode = ClientShellMode::Navigate;
-                self.navigate_workspace_id = self.focused_navigation_target();
+                // Closing from the picker keeps its selection; elsewhere, cancel opens the picker.
+                if self.mode != ClientShellMode::Navigate || self.navigate_workspace_id.is_none() {
+                    self.mode = ClientShellMode::Navigate;
+                    self.navigate_pending_top = false;
+                    self.navigate_workspace_id = self.focused_navigation_target();
+                }
                 self.reveal_navigation_workspace = true;
                 outcome.repaint = true;
             }
@@ -1012,6 +1013,7 @@ impl ClientShellState {
                 })
             })
         });
+        self.select_neighbor_of_closing_workspace(&workspace_id, close_group);
         self.push_endpoint_method(
             crate::api::schema::Method::WorkspaceClose(crate::api::schema::WorkspaceCloseParams {
                 workspace_id,
@@ -1114,6 +1116,7 @@ impl ClientShellState {
                 })
             }
         } else {
+            self.select_neighbor_of_closing_workspace(&confirm.workspace_id, confirm.close_group);
             crate::api::schema::Method::WorkspaceClose(crate::api::schema::WorkspaceCloseParams {
                 workspace_id: confirm.workspace_id,
                 close_group: confirm.close_group,

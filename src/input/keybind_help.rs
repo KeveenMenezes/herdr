@@ -94,7 +94,7 @@ pub(crate) fn keybind_help_groups(
         (
             "navigation",
             vec![
-                entry("esc", "back"),
+                entry("esc / q", "back"),
                 entry(
                     format!(
                         "{} / {}",
@@ -114,7 +114,11 @@ pub(crate) fn keybind_help_groups(
                     "move focus",
                 ),
                 entry("tab / shift+tab", "cycle pane"),
-                entry("enter", "open workspace"),
+                entry("enter / l", "open workspace or collapsed group"),
+                entry("h", "collapse group"),
+                entry("g g / shift+g", "first / last workspace"),
+                entry("a / r / d", "new / rename / close workspace"),
+                entry("/", "search in the session navigator"),
                 entry("1..9", "switch workspace"),
             ],
         ),

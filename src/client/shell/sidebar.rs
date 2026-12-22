@@ -924,7 +924,10 @@ pub(in crate::client::shell) fn render_group_header(
 /// The worktree group a parent workspace collapses: only when a linked worktree of its
 /// repository is listed under it. A workspace in a named group is listed under that group
 /// instead (`workspace_entries`), so it never counts as a child here.
-fn parent_group_key(snapshot: &ClientShellSnapshot, index: usize) -> Option<String> {
+pub(in crate::client::shell) fn parent_group_key(
+    snapshot: &ClientShellSnapshot,
+    index: usize,
+) -> Option<String> {
     let workspace = snapshot.workspaces.get(index)?;
     if workspace.group.is_some() {
         return None;

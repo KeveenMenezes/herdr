@@ -16,6 +16,15 @@ pub(super) struct PendingWorkspaceHighlight {
     expires_at: std::time::Instant,
 }
 
+/// The group of the row selected in the picker.
+struct SelectedGroup {
+    endpoint_id: ClientEndpointId,
+    key: String,
+    header: bool,
+    collapsed: bool,
+    hides_selected: bool,
+}
+
 impl WorkspaceNavigationTarget {
     pub(super) fn matches(&self, endpoint_id: &ClientEndpointId, workspace_id: &str) -> bool {
         &self.endpoint_id == endpoint_id && self.workspace_id == workspace_id
@@ -159,10 +168,31 @@ impl ClientShellState {
         true
     }
 
-    pub(super) fn move_navigate_workspace(&mut self, delta: isize) {
+    /// The rows the picker walks for one endpoint, as the current layout lists them.
+    fn picker_entries(
+        &self,
+        endpoint_id: &ClientEndpointId,
+        snapshot: &ClientShellSnapshot,
+    ) -> Vec<WorkspaceEntry> {
         let mobile = self.mobile_layout_active();
         let surface_available = self.snapshot.is_some() && self.pane_surface.is_some();
-        let empty_collapsed_groups = HashSet::new();
+        if self.sidebar_focus && !mobile {
+            render::sidebar_workspace_entries(snapshot, &HashSet::new(), true)
+        } else if self.sidebar_collapsed && !mobile && surface_available {
+            (0..snapshot.workspaces.len())
+                .map(|index| WorkspaceEntry {
+                    index,
+                    ..WorkspaceEntry::default()
+                })
+                .collect()
+        } else if mobile && surface_available {
+            render::workspace_entries(snapshot, &HashSet::new())
+        } else {
+            render::workspace_entries(snapshot, &self.effective_collapsed_groups(endpoint_id))
+        }
+    }
+
+    fn navigate_targets(&self) -> Vec<WorkspaceNavigationTarget> {
         let mut targets = Vec::new();
         for endpoint in &self.endpoints {
             if endpoint.status != ClientEndpointStatus::Online {
@@ -171,27 +201,7 @@ impl ClientShellState {
             let Some(snapshot) = endpoint.snapshot.as_deref() else {
                 continue;
             };
-            let entries = if self.sidebar_focus && !mobile {
-                render::sidebar_workspace_entries(snapshot, &empty_collapsed_groups, true)
-            } else if self.sidebar_collapsed && !mobile && surface_available {
-                snapshot
-                    .workspaces
-                    .iter()
-                    .enumerate()
-                    .map(|(index, _)| WorkspaceEntry {
-                        index,
-                        ..WorkspaceEntry::default()
-                    })
-                    .collect()
-            } else {
-                let collapsed_groups = if mobile && surface_available {
-                    empty_collapsed_groups.clone()
-                } else {
-                    self.effective_collapsed_groups(&endpoint.endpoint_id)
-                };
-                render::workspace_entries(snapshot, &collapsed_groups)
-            };
-            for entry in entries {
+            for entry in self.picker_entries(&endpoint.endpoint_id, snapshot) {
                 targets.push(WorkspaceNavigationTarget {
                     endpoint_id: endpoint.endpoint_id.clone(),
                     workspace_id: snapshot.workspaces[entry.index].workspace_id.clone(),
@@ -200,6 +210,24 @@ impl ClientShellState {
                 });
             }
         }
+        targets
+    }
+
+    fn select_navigate_target(&mut self, target: WorkspaceNavigationTarget) {
+        let mobile = self.mobile_layout_active();
+        self.collapsed_endpoints.remove(&target.endpoint_id);
+        if self.endpoints.len() == 1 && !mobile {
+            self.reveal_workspace(&target.workspace_id);
+        }
+        self.navigate_workspace_id = Some(target);
+        self.reveal_mobile_workspace = mobile;
+        self.reveal_navigation_workspace =
+            !mobile || self.snapshot.is_none() || self.pane_surface.is_none();
+    }
+
+    pub(super) fn move_navigate_workspace(&mut self, delta: isize) {
+        let mobile = self.mobile_layout_active();
+        let mut targets = self.navigate_targets();
         if targets.is_empty() {
             return;
         }
@@ -216,14 +244,160 @@ impl ClientShellState {
             None => 0,
         };
         let target = targets.swap_remove(next);
-        self.collapsed_endpoints.remove(&target.endpoint_id);
-        if self.endpoints.len() == 1 && !mobile {
-            self.reveal_workspace(&target.workspace_id);
+        self.select_navigate_target(target);
+    }
+
+    pub(super) fn select_navigate_edge(&mut self, last: bool) {
+        let mut targets = self.navigate_targets().into_iter();
+        let target = if last { targets.last() } else { targets.next() };
+        if let Some(target) = target {
+            self.select_navigate_target(target);
         }
-        self.navigate_workspace_id = Some(target);
-        self.reveal_mobile_workspace = mobile;
-        self.reveal_navigation_workspace =
-            !mobile || self.snapshot.is_none() || self.pane_surface.is_none();
+    }
+
+    /// The group the selected row belongs to. None where the layout lists workspaces without
+    /// collapsible groups (focus mode, the narrow sidebar, mobile).
+    fn selected_group(&self) -> Option<SelectedGroup> {
+        let surface_available = self.snapshot.is_some() && self.pane_surface.is_some();
+        if self.sidebar_focus
+            || self.mobile_layout_active()
+            || (self.sidebar_collapsed && surface_available)
+        {
+            return None;
+        }
+        let target = self.navigate_workspace_id.as_ref()?;
+        let snapshot = self.endpoint_snapshot(&target.endpoint_id)?;
+        let entry = self
+            .picker_entries(&target.endpoint_id, snapshot)
+            .into_iter()
+            .find(|entry| snapshot.workspaces[entry.index].workspace_id == target.workspace_id)?;
+        let (key, header) = if let Some(group) = entry.group.as_deref() {
+            (
+                render::sidebar::group_collapse_key(group),
+                entry.group_header,
+            )
+        } else if let Some(key) = render::sidebar::parent_group_key(snapshot, entry.index) {
+            (key, true)
+        } else if entry.indented {
+            let worktree = snapshot.workspaces[entry.index].worktree.as_ref()?;
+            (worktree.key.clone(), false)
+        } else {
+            return None;
+        };
+        Some(SelectedGroup {
+            endpoint_id: target.endpoint_id.clone(),
+            collapsed: self
+                .effective_collapsed_groups(&target.endpoint_id)
+                .contains(&key),
+            key,
+            header,
+            hides_selected: entry.group_collapsed,
+        })
+    }
+
+    /// The selected row is a collapsed group standing in for its hidden first member.
+    pub(super) fn selected_workspace_is_hidden(&self) -> bool {
+        self.selected_group()
+            .is_some_and(|group| group.hides_selected)
+    }
+
+    /// Opens the collapsed group whose header is selected. Returns false when there is none.
+    pub(super) fn expand_selected_group(&mut self, outcome: &mut ClientShellInput) -> bool {
+        let Some(group) = self
+            .selected_group()
+            .filter(|group| group.header && group.collapsed)
+        else {
+            return false;
+        };
+        self.toggle_collapsed_group(&group.endpoint_id, group.key);
+        self.persist_chrome_preferences(outcome);
+        true
+    }
+
+    /// Collapses the selected row's group and selects its header.
+    pub(super) fn collapse_selected_group(&mut self, outcome: &mut ClientShellInput) {
+        let Some(group) = self.selected_group().filter(|group| !group.collapsed) else {
+            return;
+        };
+        self.toggle_collapsed_group(&group.endpoint_id, group.key.clone());
+        self.persist_chrome_preferences(outcome);
+        let header = self
+            .endpoint_snapshot(&group.endpoint_id)
+            .and_then(|snapshot| {
+                self.picker_entries(&group.endpoint_id, snapshot)
+                    .into_iter()
+                    .find(|entry| match entry.group.as_deref() {
+                        Some(name) => render::sidebar::group_collapse_key(name) == group.key,
+                        None => {
+                            render::sidebar::parent_group_key(snapshot, entry.index).as_ref()
+                                == Some(&group.key)
+                        }
+                    })
+                    .map(|entry| snapshot.workspaces[entry.index].workspace_id.clone())
+            })
+            .and_then(|workspace_id| self.navigation_target(&group.endpoint_id, &workspace_id));
+        if let Some(header) = header {
+            self.select_navigate_target(header);
+        }
+    }
+
+    /// Closing the workspace selected in the picker moves the selection to the next one that
+    /// stays, or the previous one at the end of the list.
+    pub(super) fn select_neighbor_of_closing_workspace(
+        &mut self,
+        workspace_id: &str,
+        close_group: bool,
+    ) {
+        if self.mode != ClientShellMode::Navigate {
+            return;
+        }
+        let Some(selected) = self
+            .navigate_workspace_id
+            .as_ref()
+            .filter(|target| target.endpoint_id == self.active_endpoint_id)
+        else {
+            return;
+        };
+        let Some(snapshot) = self.snapshot.as_deref() else {
+            return;
+        };
+        let group_key = snapshot
+            .workspaces
+            .iter()
+            .find(|workspace| close_group && workspace.workspace_id == workspace_id)
+            .and_then(|workspace| workspace.worktree.as_ref())
+            .map(|worktree| worktree.key.as_str());
+        let closing = |id: &str| {
+            id == workspace_id
+                || group_key.is_some_and(|key| {
+                    snapshot.workspaces.iter().any(|workspace| {
+                        workspace.workspace_id == id
+                            && workspace
+                                .worktree
+                                .as_ref()
+                                .is_some_and(|worktree| worktree.key == key)
+                    })
+                })
+        };
+        if !closing(&selected.workspace_id) {
+            return;
+        }
+        let targets = self.navigate_targets();
+        let position = targets
+            .iter()
+            .position(|target| target == selected)
+            .unwrap_or(0);
+        let neighbor = targets[position..]
+            .iter()
+            .chain(targets[..position].iter().rev())
+            .find(|target| {
+                target.endpoint_id == selected.endpoint_id && !closing(&target.workspace_id)
+            })
+            .cloned();
+        match neighbor {
+            Some(target) => self.select_navigate_target(target),
+            None => self.navigate_workspace_id = None,
+        }
     }
 
     pub(super) fn accept_navigate_workspace(&mut self, outcome: &mut ClientShellInput) {

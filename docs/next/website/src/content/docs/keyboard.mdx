@@ -64,7 +64,22 @@ The full keymap and the binding syntax live in the [keybinding reference](/docs/
 
 The Goto picker (`prefix+g`) lists each agent or terminal on its own row, grouped by workspace. Split tabs never hide their panes behind another row. Click a row or press Enter to jump directly to it. Press `/` to search names, agent kinds, tabs, workspaces, branches, or paths; use Up/Down or `j/k` to move between rows when not typing a search. Left/Right jumps to the first agent or terminal in the previous/next workspace section, without wrapping. While editing a search, Left/Right moves the text cursor instead. Outside search, `b/w/i/d` filter blocked, working, idle, or done agents, and `a` shows all terminals again. The selected destination's location and path appear below the list. When the list overflows, use the mouse wheel, click the scrollbar track, or drag its thumb to scroll without opening a destination.
 
-Press Esc or Ctrl+[ to leave workspace navigation. The prefix key also leaves it and reads the next key as a prefix binding: `prefix+w` again closes navigation (it toggles), another prefix binding runs, and any other key just closes it, so nothing is typed into the pane. In the Go To picker, `/` also opens search on layouts that require Shift to type it.
+Workspace navigation (`prefix+w`) walks the Spaces list with the keys of a Neovim file explorer:
+
+| Action | Key |
+| --- | --- |
+| Next / previous workspace | `j` / `k`, Down / Up, `ctrl+n` / `ctrl+p` |
+| First / last workspace | `gg` / `G` |
+| Open the workspace, or a collapsed group | `l` |
+| Collapse the group | `h` |
+| New, rename, close workspace | `a`, `r`, `d` |
+| Search in the Goto picker | `/` |
+| Focus a neighboring pane | `ctrl+h/j/k/l`, Left / Right |
+| Leave | `q`, Esc |
+
+Rename and close return to the list afterwards. On a collapsed named group, open it before renaming or closing one of its workspaces. These keys replace the prefix binding of the same plain key while navigation is open; press the prefix first to run that binding. Terminals without enhanced keyboard reporting send `ctrl+h` as Backspace and `ctrl+j` as Enter, so use Left/Right or rebind `navigate_pane_*` there.
+
+Press `q`, Esc, or Ctrl+[ to leave workspace navigation. The prefix key also leaves it and reads the next key as a prefix binding: `prefix+w` again closes navigation (it toggles), another prefix binding runs, and any other key just closes it, so nothing is typed into the pane. In the Go To picker, `/` also opens search on layouts that require Shift to type it.
 
 Pane input follows the keyboard modes requested by the app. Plain shells receive Ctrl+Shift+letter as its control byte; Super, Hyper, and Meta chords are dropped when the pane cannot represent them. Apps using Kitty keyboard input receive the modifiers and key events they request. Without report-all mode, modified Enter, Tab, and Backspace do not receive release reports. Keypad keys and modifier-only presses are not forwarded.
 

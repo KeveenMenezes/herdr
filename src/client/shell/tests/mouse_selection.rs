@@ -1214,6 +1214,13 @@ fn context_menu_keyboard_and_outside_click_are_client_owned() {
             ..
         }))
     ));
+    for (key, expected) in [(b"k", 0), (b"j", 1)] {
+        assert!(state.handle_input_bytes(key).repaint);
+        assert!(matches!(
+            &state.overlay,
+            Some(ClientShellOverlay::ContextMenu(menu)) if menu.highlighted == expected
+        ));
+    }
     let text = state.handle_raw_events(vec![RawInputEvent::Text(crate::input::TextCommit::new(
         "not pane input",
     ))]);

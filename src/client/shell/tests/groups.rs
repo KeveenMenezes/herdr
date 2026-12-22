@@ -327,6 +327,50 @@ fn enter_on_a_collapsed_group_header_opens_it_and_keeps_navigating() {
     assert_eq!(hit_ids(&state), ["ws_1", "ws_2", "ws_4", "ws_3", "ws_5"]);
 }
 
+#[test]
+fn picker_folds_a_named_group_and_protects_its_hidden_member() {
+    let mut state = state_with(&groups_config(""), grouped_snapshot());
+    state.compose(106, 30).expect("frame");
+    for key in [&b"\x02"[..], b"w", b"j", b"j"] {
+        state.handle_input_bytes(key);
+    }
+    let target =
+        |state: &ClientShellState, id: &str| state.navigation_target(&ClientEndpointId::Local, id);
+    assert_eq!(state.navigate_workspace_id, target(&state, "ws_4"));
+
+    state.handle_input_bytes(b"h");
+    assert!(state.collapsed_groups.contains("group:env"));
+    assert_eq!(state.navigate_workspace_id, target(&state, "ws_2"));
+    for key in [b"r", b"d"] {
+        let blocked = state.handle_input_bytes(key);
+        assert!(blocked.actions.is_empty());
+        assert!(state.overlay.is_none(), "the hidden member is not touched");
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+    }
+
+    state.handle_input_bytes(b"l");
+    assert!(!state.collapsed_groups.contains("group:env"));
+    assert_eq!(state.mode, ClientShellMode::Navigate);
+    state.handle_input_bytes(b"r");
+    assert!(matches!(state.overlay, Some(ClientShellOverlay::Rename(_))));
+}
+
+#[test]
+fn picker_does_not_fold_groups_in_the_flat_lists() {
+    for focus_mode in [true, false] {
+        let mut state = state_with(&groups_config(""), grouped_snapshot());
+        state.sidebar_focus = focus_mode;
+        state.sidebar_collapsed = !focus_mode;
+        state.compose(106, 30).expect("frame");
+        state.handle_input_bytes(&[0x02]);
+        state.handle_input_bytes(b"w");
+        state.navigate_workspace_id = state.navigation_target(&ClientEndpointId::Local, "ws_4");
+        state.handle_input_bytes(b"h");
+        assert!(state.collapsed_groups.is_empty(), "focus {focus_mode}");
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+    }
+}
+
 fn focused_by(state: &mut ClientShellState, action: crate::input::KeybindAction) -> Option<String> {
     let outcome = state.invoke_action_on_request(action);
     outcome.actions.iter().find_map(|action| match action {

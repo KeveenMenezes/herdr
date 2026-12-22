@@ -104,8 +104,10 @@ pub(super) fn render_mode_bar(
                 segments.extend([
                     (" NAVIGATE ".to_owned(), mode_style),
                     (" esc back  ".to_owned(), base),
-                    ("↑/↓".to_owned(), key),
+                    ("j/k".to_owned(), key),
                     (" workspace  ".to_owned(), base),
+                    ("h/l".to_owned(), key),
+                    (" fold/open  ".to_owned(), base),
                     ("tab".to_owned(), key),
                     (" pane  ".to_owned(), base),
                     (prefix_rhs(&keybinds.keybinds.help), key),

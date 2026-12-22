@@ -409,8 +409,10 @@ fn select_remote_session(sessions: &[String], target: &str) -> std::io::Result<S
             continue;
         }
         match key.code {
-            KeyCode::Up => selected = selected.checked_sub(1).unwrap_or(sessions.len() - 1),
-            KeyCode::Down => selected = (selected + 1) % sessions.len(),
+            KeyCode::Up | KeyCode::Char('k') => {
+                selected = selected.checked_sub(1).unwrap_or(sessions.len() - 1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => selected = (selected + 1) % sessions.len(),
             KeyCode::Enter => return Ok(sessions[selected].clone()),
             KeyCode::Esc => break,
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => break,
@@ -463,7 +465,7 @@ fn render_remote_session_picker(
         }
     }
     execute!(output, terminal::Clear(terminal::ClearType::CurrentLine))?;
-    write!(output, "↑/↓ select · Enter confirm · Esc cancel\r\n")?;
+    write!(output, "↑/↓ or j/k select · Enter confirm · Esc cancel\r\n")?;
     output.flush()
 }
 

@@ -114,6 +114,16 @@ impl ClientShellState {
                         outcome.repaint = true;
                     }
                     KeyCode::Enter => self.submit_worktree_open(outcome),
+                    KeyCode::Char('j' | 'k')
+                        if !opening && !search_focused && modifiers.is_empty() =>
+                    {
+                        self.move_worktree_open_selection(if code == KeyCode::Char('j') {
+                            1
+                        } else {
+                            -1
+                        });
+                        outcome.repaint = true;
+                    }
                     KeyCode::Up if !opening => {
                         self.move_worktree_open_selection(-1);
                         outcome.repaint = true;

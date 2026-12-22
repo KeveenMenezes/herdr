@@ -407,17 +407,17 @@ pub struct KeysConfig {
     pub workspace_picker: BindingConfig,
     /// Open the session navigator. Default: "prefix+g"
     pub goto: BindingConfig,
-    /// Move workspace selection up in navigate mode. Default: "up".
+    /// Move workspace selection up in navigate mode. Default: ["up", "k", "ctrl+p"].
     pub navigate_workspace_up: BindingConfig,
-    /// Move workspace selection down in navigate mode. Default: "down".
+    /// Move workspace selection down in navigate mode. Default: ["down", "j", "ctrl+n"].
     pub navigate_workspace_down: BindingConfig,
-    /// Focus the pane to the left in navigate mode. Default: "h". Left arrow is always an alias.
+    /// Focus the pane to the left in navigate mode. Default: "ctrl+h". Left arrow is always an alias.
     pub navigate_pane_left: BindingConfig,
-    /// Focus the pane below in navigate mode. Default: "j".
+    /// Focus the pane below in navigate mode. Default: "ctrl+j".
     pub navigate_pane_down: BindingConfig,
-    /// Focus the pane above in navigate mode. Default: "k".
+    /// Focus the pane above in navigate mode. Default: "ctrl+k".
     pub navigate_pane_up: BindingConfig,
-    /// Focus the pane to the right in navigate mode. Default: "l". Right arrow is always an alias.
+    /// Focus the pane to the right in navigate mode. Default: "ctrl+l". Right arrow is always an alias.
     pub navigate_pane_right: BindingConfig,
     /// Detach the current client from its Herdr server. Default: "prefix+q".
     pub detach: BindingConfig,
@@ -1274,12 +1274,12 @@ impl Default for KeysConfig {
             close_workspace: BindingConfig::one("prefix+shift+d"),
             workspace_picker: BindingConfig::one("prefix+w"),
             goto: BindingConfig::one("prefix+g"),
-            navigate_workspace_up: BindingConfig::one("up"),
-            navigate_workspace_down: BindingConfig::one("down"),
-            navigate_pane_left: BindingConfig::one("h"),
-            navigate_pane_down: BindingConfig::one("j"),
-            navigate_pane_up: BindingConfig::one("k"),
-            navigate_pane_right: BindingConfig::one("l"),
+            navigate_workspace_up: BindingConfig::many(["up", "k", "ctrl+p"]),
+            navigate_workspace_down: BindingConfig::many(["down", "j", "ctrl+n"]),
+            navigate_pane_left: BindingConfig::one("ctrl+h"),
+            navigate_pane_down: BindingConfig::one("ctrl+j"),
+            navigate_pane_up: BindingConfig::one("ctrl+k"),
+            navigate_pane_right: BindingConfig::one("ctrl+l"),
             detach: BindingConfig::one("prefix+q"),
             reload_config: BindingConfig::one("prefix+shift+r"),
             open_notification_target: BindingConfig::one("prefix+o"),

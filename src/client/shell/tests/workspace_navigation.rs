@@ -1480,3 +1480,266 @@ fn picker_sidebar_collapses_when_the_picker_binding_toggles_it_closed() {
     assert!(outcome.resize && outcome.repaint);
     assert_eq!(expanded_sidebar_width(&state), rail);
 }
+
+fn picker(count: usize) -> ClientShellState {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(workspaces(count)));
+    state.set_pane_surface(surface());
+    enter_navigation(&mut state);
+    state
+}
+
+fn requested(outcome: &ClientShellInput) -> Vec<&crate::api::schema::Method> {
+    outcome
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            ClientShellAction::Endpoint { request, .. } => Some(&request.method),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn picker_walks_the_list_with_vim_keys() {
+    let local = ClientEndpointId::Local;
+    let mut state = picker(4);
+    for (key, selected) in [
+        (&b"j"[..], "ws_2"),
+        (b"\x0e", "ws_3"),
+        (b"k", "ws_2"),
+        (b"\x10", "ws_1"),
+        (b"\x1b[B", "ws_2"),
+        (b"\x1b[A", "ws_1"),
+        (b"k", "ws_4"),
+        (b"j", "ws_1"),
+        (b"G", "ws_4"),
+        (b"g", "ws_4"),
+        (b"g", "ws_1"),
+        // Another key between the two cancels the first `g` and still does its own work.
+        (b"g", "ws_1"),
+        (b"j", "ws_2"),
+        (b"g", "ws_2"),
+        (b"g", "ws_1"),
+    ] {
+        preview_key(&mut state, key);
+        assert_selected(&state, &local, selected);
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+    }
+}
+
+#[test]
+fn a_waiting_g_does_not_survive_the_picker() {
+    let mut state = picker(3);
+    preview_key(&mut state, b"g");
+    preview_key(&mut state, b"\x1b");
+    enter_navigation(&mut state);
+    preview_key(&mut state, b"j");
+    preview_key(&mut state, b"g");
+    assert_selected(&state, &ClientEndpointId::Local, "ws_2");
+}
+
+#[test]
+fn picker_l_opens_q_closes_and_slash_searches() {
+    let mut state = picker(3);
+    preview_key(&mut state, b"j");
+    let open = state.handle_input_bytes(b"l");
+    assert!(matches!(
+        requested(&open)[..],
+        [crate::api::schema::Method::WorkspaceFocus(target)] if target.workspace_id == "ws_2"
+    ));
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+
+    let mut state = picker(3);
+    let close = state.handle_input_bytes(b"q");
+    assert!(!close.detach);
+    assert!(close.requests.is_empty());
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(state.navigate_workspace_id.is_none());
+
+    let mut state = picker(3);
+    preview_key(&mut state, b"/");
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+    assert!(matches!(
+        &state.overlay,
+        Some(ClientShellOverlay::Navigator(navigator)) if navigator.search_focused
+    ));
+}
+
+#[test]
+fn the_prefix_still_reaches_bindings_whose_plain_key_the_picker_took() {
+    let mut state = picker(3);
+    preview_key(&mut state, &[0x02]);
+    assert!(state.handle_input_bytes(b"q").detach);
+}
+
+#[test]
+fn picker_creates_from_the_selected_workspace_and_leaves() {
+    let mut state = picker(3);
+    preview_key(&mut state, b"j");
+    let create = state.handle_input_bytes(b"a");
+    assert!(matches!(
+        requested(&create)[..],
+        [crate::api::schema::Method::WorkspaceCreate(params)]
+            if params.source_workspace_id.as_deref() == Some("ws_2")
+    ));
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+}
+
+#[test]
+fn picker_rename_returns_to_the_selection() {
+    let local = ClientEndpointId::Local;
+    let mut state = picker(3);
+    preview_key(&mut state, b"j");
+    assert!(state.host_keyboard_report_all_requested());
+    for finish in [&b"\x1b"[..], b"\r"] {
+        preview_key(&mut state, b"r");
+        assert!(
+            !state.host_keyboard_report_all_requested(),
+            "the name field takes composed text"
+        );
+        preview_key(&mut state, b"j");
+        let finished = state.handle_input_bytes(finish);
+        if finish == b"\r" {
+            assert!(matches!(
+                requested(&finished)[..],
+                [crate::api::schema::Method::WorkspaceRename(params)]
+                    if params.workspace_id == "ws_2" && params.label.ends_with('j')
+            ));
+        } else {
+            assert!(finished.actions.is_empty());
+        }
+        assert!(state.overlay.is_none());
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+        assert_selected(&state, &local, "ws_2");
+    }
+}
+
+#[test]
+fn picker_close_confirms_and_moves_to_a_neighbor() {
+    let local = ClientEndpointId::Local;
+    let mut state = picker(3);
+    preview_key(&mut state, b"j");
+    preview_key(&mut state, b"d");
+    assert!(matches!(
+        state.overlay,
+        Some(ClientShellOverlay::ConfirmClose(_))
+    ));
+    preview_key(&mut state, b"\x1b");
+    assert_eq!(state.mode, ClientShellMode::Navigate);
+    assert_selected(&state, &local, "ws_2");
+
+    for (closed, neighbor) in [("ws_2", "ws_3"), ("ws_3", "ws_1")] {
+        preview_key(&mut state, b"d");
+        let accepted = state.handle_input_bytes(b"\r");
+        assert!(matches!(
+            requested(&accepted)[..],
+            [crate::api::schema::Method::WorkspaceClose(params)] if params.workspace_id == closed
+        ));
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+        assert_selected(&state, &local, neighbor);
+        let mut remaining = state.snapshot.as_deref().expect("snapshot").clone();
+        remaining
+            .workspaces
+            .retain(|workspace| workspace.workspace_id != closed);
+        state.set_snapshot(Box::new(remaining));
+        assert_selected(&state, &local, neighbor);
+    }
+}
+
+#[test]
+fn closing_a_worktree_group_selects_a_workspace_outside_it() {
+    let mut config = Config::default();
+    config.ui.confirm_close = false;
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
+    state.set_snapshot(Box::new(grouped_workspaces()));
+    state.set_pane_surface(surface());
+    enter_navigation(&mut state);
+    let closed = state.handle_input_bytes(b"d");
+    assert!(matches!(
+        requested(&closed)[..],
+        [crate::api::schema::Method::WorkspaceClose(params)]
+            if params.workspace_id == "ws_1" && params.close_group
+    ));
+    assert_eq!(state.mode, ClientShellMode::Navigate);
+    assert_selected(&state, &ClientEndpointId::Local, "ws_2");
+}
+
+#[test]
+fn picker_folds_and_opens_a_worktree_group() {
+    let local = ClientEndpointId::Local;
+    let mut projected = grouped_workspaces();
+    for workspace in &mut projected.workspaces {
+        workspace.focused = workspace.workspace_id == "ws_2";
+    }
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    enter_navigation(&mut state);
+    preview_key(&mut state, b"g");
+    preview_key(&mut state, b"g");
+    preview_key(&mut state, b"j");
+    assert_selected(&state, &local, "ws_3");
+
+    state.handle_input_bytes(b"h");
+    assert!(state.collapsed_groups.contains("repo"));
+    assert_selected(&state, &local, "ws_1");
+    state.handle_input_bytes(b"h");
+    assert!(state.collapsed_groups.contains("repo"), "h never opens");
+
+    let opened = state.handle_input_bytes(b"l");
+    assert!(requested(&opened).is_empty());
+    assert!(!state.collapsed_groups.contains("repo"));
+    assert_eq!(state.mode, ClientShellMode::Navigate);
+    let accepted = state.handle_input_bytes(b"l");
+    assert!(matches!(
+        requested(&accepted)[..],
+        [crate::api::schema::Method::WorkspaceFocus(target)] if target.workspace_id == "ws_1"
+    ));
+}
+
+#[test]
+fn list_keys_work_on_another_machine_and_edits_stay_blocked() {
+    let (mut state, remote) = navigation_state(workspaces(2));
+    enter_navigation(&mut state);
+    preview_key(&mut state, b"G");
+    assert_selected(&state, &remote, "ws_2");
+    preview_key(&mut state, b"k");
+    assert_selected(&state, &remote, "ws_1");
+    for key in [b"a", b"r", b"d"] {
+        preview_key(&mut state, key);
+        assert!(state.overlay.is_none());
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+        assert_selected(&state, &remote, "ws_1");
+    }
+    preview_key(&mut state, b"g");
+    preview_key(&mut state, b"g");
+    assert_selected(&state, &ClientEndpointId::Local, "ws_1");
+    preview_key(&mut state, b"G");
+    preview_key(&mut state, b"q");
+    assert_eq!(state.mode, ClientShellMode::Terminal);
+}
+
+#[test]
+fn configured_pane_keys_win_over_the_picker_keys() {
+    let config: Config = toml::from_str(
+        r#"[keys]
+navigate_pane_left = "h"
+navigate_pane_down = "j"
+navigate_pane_up = "k"
+navigate_pane_right = "l"
+"#,
+    )
+    .expect("config");
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
+    state.set_snapshot(Box::new(workspaces(3)));
+    state.set_pane_surface(surface());
+    enter_navigation(&mut state);
+    for key in [b"h", b"j", b"k", b"l"] {
+        state.handle_input_bytes(key);
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+        assert_selected(&state, &ClientEndpointId::Local, "ws_1");
+    }
+    preview_key(&mut state, b"\x1b[B");
+    assert_selected(&state, &ClientEndpointId::Local, "ws_2");
+}

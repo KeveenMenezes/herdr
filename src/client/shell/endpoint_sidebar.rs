@@ -511,10 +511,12 @@ pub(super) fn render_expanded(
                         entry,
                         super::sidebar::group_member_indent(&config.groups, entry, workspace),
                         tokens,
-                        focused,
-                        selected,
-                        state.selected_workspace_id.is_some(),
-                        false,
+                        super::sidebar::WorkspaceRowState {
+                            focused,
+                            selected,
+                            navigating: state.selected_workspace_id.is_some(),
+                            dragged: false,
+                        },
                         palette,
                     );
                     if !(focused || selected)

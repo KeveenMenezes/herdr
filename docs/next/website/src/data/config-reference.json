@@ -1109,6 +1109,36 @@
           ]
         },
         {
+          "key": "ui.status_icons.working",
+          "type": "string",
+          "default": "unset",
+          "description": "Glyph for the working state, replacing the ui.status_indicators one: a single one-column character. Unset keeps the ui.status_indicators glyph; the color stays the working color."
+        },
+        {
+          "key": "ui.status_icons.blocked",
+          "type": "string",
+          "default": "unset",
+          "description": "Glyph for the blocked state, replacing the ui.status_indicators one: a single one-column character. Unset keeps the ui.status_indicators glyph; the color stays the blocked color."
+        },
+        {
+          "key": "ui.status_icons.done",
+          "type": "string",
+          "default": "unset",
+          "description": "Glyph for the done state, replacing the ui.status_indicators one: a single one-column character. Unset keeps the ui.status_indicators glyph; the color stays the done color."
+        },
+        {
+          "key": "ui.status_icons.idle",
+          "type": "string",
+          "default": "unset",
+          "description": "Glyph for the idle state, replacing the ui.status_indicators one: a single one-column character. Unset keeps the ui.status_indicators glyph; the color stays the idle color."
+        },
+        {
+          "key": "ui.status_icons.unknown",
+          "type": "string",
+          "default": "unset",
+          "description": "Glyph for the unknown state, replacing the ui.status_indicators one: a single one-column character. Unset keeps the ui.status_indicators glyph; the color stays the unknown color."
+        },
+        {
           "key": "ui.sidebar.agents.row_gap",
           "type": "integer",
           "default": "0",
@@ -1155,6 +1185,18 @@
           "type": "integer",
           "default": "0",
           "description": "Blank terminal rows around each workspace group, at least ui.sidebar.spaces.row_gap."
+        },
+        {
+          "key": "ui.sidebar.groups.member_indent",
+          "type": "integer",
+          "default": "0",
+          "description": "Columns that the member rows of a workspace group shift right, under its header. At most 8."
+        },
+        {
+          "key": "ui.sidebar.groups.member_indent_except",
+          "type": "string",
+          "default": "unset",
+          "description": "A custom token such as \"$role\": a member that reports a non-empty value for it stays at the edge as the group's parent instead of being indented. Unset indents every member."
         },
         {
           "key": "ui.sidebar.groups.auto_collapse_after",

@@ -375,10 +375,12 @@ pub(crate) fn render_sidebar(
                 entry,
                 group_member_indent(&config.groups, entry, workspace),
                 rows,
-                focused,
-                selected,
-                navigating,
-                dragged,
+                WorkspaceRowState {
+                    focused,
+                    selected,
+                    navigating,
+                    dragged,
+                },
                 palette,
             );
             if !(focused || selected || dragged)
@@ -1082,6 +1084,15 @@ pub(in crate::client::shell) fn workspace_idle_dimmed(
     now_unix.saturating_sub(idle_since) >= threshold.as_secs()
 }
 
+/// How a workspace row is highlighted in the sidebar.
+#[derive(Debug, Clone, Copy, Default)]
+pub(in crate::client::shell) struct WorkspaceRowState {
+    pub(in crate::client::shell) focused: bool,
+    pub(in crate::client::shell) selected: bool,
+    pub(in crate::client::shell) navigating: bool,
+    pub(in crate::client::shell) dragged: bool,
+}
+
 pub(in crate::client::shell) fn render_workspace_rows(
     buffer: &mut Buffer,
     area: Rect,
@@ -1090,12 +1101,15 @@ pub(in crate::client::shell) fn render_workspace_rows(
     entry: &WorkspaceEntry,
     member_indent: u16,
     rows: Vec<Vec<crate::ui::ResolvedToken>>,
-    focused: bool,
-    selected: bool,
-    navigating: bool,
-    dragged: bool,
+    row_state: WorkspaceRowState,
     palette: &Palette,
 ) {
+    let WorkspaceRowState {
+        focused,
+        selected,
+        navigating,
+        dragged,
+    } = row_state;
     for (row_index, row) in rows.iter().enumerate() {
         let y = area.y + row_index as u16;
         if y >= area.bottom() {

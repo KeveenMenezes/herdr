@@ -350,6 +350,15 @@ impl ClientShellState {
             frame.cells[start..start + usize::from(bar.width)].to_vec()
         });
         blit_pane_surface(&mut frame, &surface.frame, layout.pane_surface);
+        // Before the mode bar, selections, popups and overlays, so those stay at full color.
+        if let Some(dim) = self.pane_dim() {
+            for pane in surface.panes.iter().filter(|pane| !pane.focused) {
+                dim.rect(
+                    &mut frame,
+                    surface_rect_in(layout.pane_surface, pane.inner_rect),
+                );
+            }
+        }
         restore_mode_bar(&mut frame, mode_bar, mode_bar_cells.as_deref());
         let mut occlusion = crate::kitty_graphics::surface::Occlusion::default();
         let has_selection = self
@@ -737,6 +746,18 @@ impl ClientShellState {
         }
         let graphics = self.compose_graphics(layout, &occlusion);
         Some(crate::client::frame_output::ComposedFrame { frame, graphics })
+    }
+}
+
+/// `rect`, relative to the pane surface, in frame coordinates and clipped to the surface `area`.
+fn surface_rect_in(area: Rect, rect: crate::protocol::SurfaceRect) -> crate::protocol::SurfaceRect {
+    let x = area.x.saturating_add(rect.x.min(area.width));
+    let y = area.y.saturating_add(rect.y.min(area.height));
+    crate::protocol::SurfaceRect {
+        x,
+        y,
+        width: rect.width.min(area.right().saturating_sub(x)),
+        height: rect.height.min(area.bottom().saturating_sub(y)),
     }
 }
 

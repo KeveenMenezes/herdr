@@ -960,6 +960,56 @@ pub enum TabBarPositionConfig {
     Bottom,
 }
 
+/// How far unfocused panes fade toward the host terminal background, from 0.0 (off) to 1.0.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PaneDimAmount(f32);
+
+impl PaneDimAmount {
+    pub fn new(amount: f32) -> Option<Self> {
+        (0.0..=1.0).contains(&amount).then_some(Self(amount))
+    }
+
+    pub fn get(self) -> f32 {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for PaneDimAmount {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PaneDimAmountVisitor;
+
+        impl de::Visitor<'_> for PaneDimAmountVisitor {
+            type Value = PaneDimAmount;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a number from 0.0 to 1.0")
+            }
+
+            fn visit_f64<E: de::Error>(self, value: f64) -> Result<Self::Value, E> {
+                PaneDimAmount::new(value as f32)
+                    .filter(|_| value.is_finite())
+                    .ok_or_else(|| E::invalid_value(de::Unexpected::Float(value), &self))
+            }
+
+            fn visit_i64<E: de::Error>(self, value: i64) -> Result<Self::Value, E> {
+                match value {
+                    0 | 1 => Ok(PaneDimAmount(value as f32)),
+                    _ => Err(E::invalid_value(de::Unexpected::Signed(value), &self)),
+                }
+            }
+
+            fn visit_u64<E: de::Error>(self, value: u64) -> Result<Self::Value, E> {
+                match value {
+                    0 | 1 => Ok(PaneDimAmount(value as f32)),
+                    _ => Err(E::invalid_value(de::Unexpected::Unsigned(value), &self)),
+                }
+            }
+        }
+
+        deserializer.deserialize_any(PaneDimAmountVisitor)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PaneBordersConfig {
     #[default]
@@ -1070,6 +1120,9 @@ pub struct UiConfig {
     pub hide_tab_bar_when_single_tab: bool,
     /// Draw rounded half-circle ends (Nerd Font Powerline glyphs) on each tab. Default: false.
     pub rounded_tabs: bool,
+    /// Fade the panes without focus toward the terminal background, from 0.0 (off) to 1.0.
+    /// Only cell colors change: Kitty graphics images keep their brightness. Default: 0.0.
+    pub dim_unfocused: PaneDimAmount,
     /// Desktop tab row placement. Default: top.
     pub tab_bar_position: TabBarPositionConfig,
     /// Ordered entries shown at the right edge of the desktop tab row. Empty by default.
@@ -1317,6 +1370,7 @@ impl Default for UiConfig {
             show_agent_labels_on_pane_borders: false,
             hide_tab_bar_when_single_tab: false,
             rounded_tabs: false,
+            dim_unfocused: PaneDimAmount::default(),
             tab_bar_position: TabBarPositionConfig::Top,
             tab_bar_right: Vec::new(),
             tab_bar_right_separator: " ".into(),
@@ -1987,6 +2041,29 @@ redraw_on_focus_gained = false
 "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert!(!config.ui.redraw_on_focus_gained);
+    }
+
+    #[test]
+    fn dim_unfocused_defaults_off_and_accepts_zero_to_one() {
+        assert_eq!(Config::default().ui.dim_unfocused.get(), 0.0);
+
+        for (value, expected) in [("0.3", 0.3), ("0", 0.0), ("1", 1.0), ("1.0", 1.0)] {
+            let config: Config = toml::from_str(&format!("[ui]\ndim_unfocused = {value}\n"))
+                .unwrap_or_else(|error| panic!("{value}: {error}"));
+            assert_eq!(config.ui.dim_unfocused.get(), expected, "{value}");
+        }
+    }
+
+    #[test]
+    fn dim_unfocused_rejects_values_outside_zero_to_one() {
+        for value in ["1.5", "-0.1", "2", "-1", "\"x\"", "nan", "inf"] {
+            let error = toml::from_str::<Config>(&format!("[ui]\ndim_unfocused = {value}\n"))
+                .expect_err(value);
+            assert!(
+                error.to_string().contains("a number from 0.0 to 1.0"),
+                "{value}: {error}"
+            );
+        }
     }
 
     #[test]

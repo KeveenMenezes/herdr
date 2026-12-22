@@ -176,14 +176,24 @@ impl ClientShellState {
             let (cols, rows) = self.last_composed_size.unwrap_or_default();
             self.layout(cols, rows).pane_surface
         });
+        let pane_dim = fast_path_area.and_then(|_| self.pane_dim());
         let composed_patch = fast_path_area.map(|area| ClientComposedSurfacePatch {
             rows: patch
                 .rows
                 .iter()
-                .map(|row| crate::protocol::PaneSurfacePatchRow {
-                    x: area.x.saturating_add(row.x),
-                    y: area.y.saturating_add(row.y),
-                    cells: row.cells.clone(),
+                .map(|row| {
+                    let mut cells = row.cells.clone();
+                    // Same cells the full composition dims: the inner area of unfocused panes.
+                    if let Some(dim) = pane_dim.as_ref() {
+                        for pane in current.panes.iter().filter(|pane| !pane.focused) {
+                            dim.row(row.x, row.y, &mut cells, pane.inner_rect);
+                        }
+                    }
+                    crate::protocol::PaneSurfacePatchRow {
+                        x: area.x.saturating_add(row.x),
+                        y: area.y.saturating_add(row.y),
+                        cells,
+                    }
                 })
                 .collect(),
             cursor: patch

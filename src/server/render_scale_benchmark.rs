@@ -603,6 +603,50 @@ fn print_surface_reuse_profiles() {
     }
 }
 
+/// Client composition with `[ui] dim_unfocused` off and on, with a host theme reported so the
+/// dim mixes colors instead of falling back to the faint attribute.
+fn print_pane_dim_profiles() {
+    use crate::raw_input::RawInputEvent;
+    use crate::terminal_theme::{DefaultColorKind, RgbColor};
+
+    println!("client shell composition, active panes, dim_unfocused off vs 0.3");
+    println!("       panes  off_median_us  off_p95_us  dim_median_us  dim_p95_us  median_ratio");
+    for count in CARDINALITIES {
+        let [off, dim] = [0.0, 0.3].map(|amount| {
+            let mut config = Config::default();
+            config.ui.dim_unfocused =
+                crate::config::PaneDimAmount::new(amount).expect("bench dim amount");
+            let mut pipeline = RenderPipeline::with_config(active_panes(count), &config);
+            let rgb = |r, g, b| RgbColor { r, g, b };
+            let mut events = vec![
+                RawInputEvent::HostDefaultColor {
+                    kind: DefaultColorKind::Background,
+                    color: rgb(30, 30, 46),
+                },
+                RawInputEvent::HostDefaultColor {
+                    kind: DefaultColorKind::Foreground,
+                    color: rgb(205, 214, 244),
+                },
+            ];
+            events.push(RawInputEvent::HostPaletteColors {
+                colors: (0..16u8)
+                    .map(|index| (index, rgb(index * 16, 128, 255 - index * 16)))
+                    .collect(),
+            });
+            pipeline.client.handle_raw_events(events);
+            profile_pipeline(pipeline).client
+        });
+        println!(
+            "  {count:>10}  {:>13}  {:>10}  {:>13}  {:>10}  {:>12.2}",
+            off.median_us,
+            off.p95_us,
+            dim.median_us,
+            dim.p95_us,
+            dim.median_us as f64 / off.median_us.max(1) as f64,
+        );
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "manual client-rendered pipeline scaling profile"]
 async fn render_scale_profile() {
@@ -613,6 +657,7 @@ async fn render_scale_profile() {
     print_token_rule_profiles();
     print_surface_reuse_profiles();
     print_surface_damage_profiles();
+    print_pane_dim_profiles();
 }
 
 /// Dirty-row collection while output scrolls a large pane, the host's hot path

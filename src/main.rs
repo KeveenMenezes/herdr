@@ -331,6 +331,11 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # (Powerline glyphs U+E0B6/U+E0B4); without one they show as missing glyphs.
 # rounded_tabs = false
 
+# Fade the panes without focus toward the terminal background so the focused pane
+# stands out. 0.0 is off; 0.3 is a subtle dim; 1.0 hides their content.
+# Images drawn with the Kitty graphics protocol keep their full brightness.
+# dim_unfocused = 0.0
+
 # Desktop tab row placement: "top" or "bottom".
 # tab_bar_position = "top"
 

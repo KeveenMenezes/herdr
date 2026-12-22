@@ -1054,6 +1054,12 @@
           "description": "Draw rounded half-circle ends on each tab. Needs a Nerd Font (Powerline glyphs)."
         },
         {
+          "key": "ui.dim_unfocused",
+          "type": "number",
+          "default": "0.0",
+          "description": "Fade the panes without focus toward the terminal background, from 0.0 (off) to 1.0. Popups, overlays and the sidebar are not dimmed. Only cell colors change: images drawn with the Kitty graphics protocol (image previews) keep their full brightness."
+        },
+        {
           "key": "ui.tab_bar_position",
           "type": "enum",
           "default": "\"top\"",

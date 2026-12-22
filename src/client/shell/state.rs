@@ -23,6 +23,8 @@ pub(crate) struct ClientShellConfig {
     pub(super) tab_bar_position: TabBarPositionConfig,
     pub(super) hide_tab_bar_when_single_tab: bool,
     pub(super) rounded_tabs: bool,
+    /// `[ui] dim_unfocused`: how far unfocused panes fade toward the host background (0 = off).
+    pub(super) dim_unfocused: f32,
     pub(super) spaces: SpacesSidebarConfig,
     pub(super) groups: crate::config::GroupsSidebarConfig,
     pub(super) agents: crate::config::AgentsSidebarConfig,
@@ -975,6 +977,10 @@ pub(crate) struct ClientShellState {
     pub(super) host_appearance: Option<crate::terminal_theme::HostAppearance>,
     pub(super) host_appearance_explicit: bool,
     pub(super) host_background: Option<crate::terminal_theme::RgbColor>,
+    /// Host default foreground and palette, as reported to the theme query; they resolve the
+    /// default and indexed colors of unfocused panes for `dim_unfocused`.
+    pub(super) host_foreground: Option<crate::terminal_theme::RgbColor>,
+    pub(super) host_palette: [Option<crate::terminal_theme::RgbColor>; 256],
     pub(super) local_config_diagnostic: Option<String>,
     pub(super) config_diagnostic: Option<String>,
     pub(super) endpoint_error: Option<String>,
@@ -1021,6 +1027,18 @@ pub(super) struct WorkspaceEntry {
 }
 
 impl ClientShellState {
+    /// The `dim_unfocused` pass for this frame, or None when it is off.
+    pub(super) fn pane_dim(&self) -> Option<super::pane_dim::PaneDim> {
+        super::pane_dim::PaneDim::new(
+            self.config.dim_unfocused,
+            super::pane_dim::HostColors {
+                foreground: self.host_foreground,
+                background: self.host_background,
+                palette: &self.host_palette,
+            },
+        )
+    }
+
     pub(crate) fn new(mut config: ClientShellConfig) -> Self {
         let preferences = config.preferences.clone();
         let local_config_diagnostic = config.startup_config_diagnostic.take();
@@ -1155,6 +1173,8 @@ impl ClientShellState {
             host_appearance: None,
             host_appearance_explicit: false,
             host_background: None,
+            host_foreground: None,
+            host_palette: [None; 256],
             config_diagnostic: local_config_diagnostic.clone(),
             local_config_diagnostic,
             endpoint_error: None,

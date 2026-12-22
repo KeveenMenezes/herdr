@@ -131,6 +131,7 @@ impl ClientShellConfig {
             tab_bar_position: config.ui.tab_bar_position,
             hide_tab_bar_when_single_tab: config.ui.hide_tab_bar_when_single_tab,
             rounded_tabs: config.ui.rounded_tabs,
+            dim_unfocused: config.ui.dim_unfocused.get(),
             spaces: config.ui.sidebar.spaces.clone(),
             groups: config.ui.sidebar.groups.clone(),
             agents: config.ui.sidebar.agents.clone(),
@@ -367,6 +368,7 @@ impl ClientShellConfig {
                 self.tab_bar_position = ui.tab_bar_position;
                 self.hide_tab_bar_when_single_tab = ui.hide_tab_bar_when_single_tab;
                 self.rounded_tabs = ui.rounded_tabs;
+                self.dim_unfocused = ui.dim_unfocused.get();
                 self.spaces = ui.sidebar.spaces.clone();
                 self.agents = ui.sidebar.agents.clone();
                 self.groups = ui.sidebar.groups.clone();

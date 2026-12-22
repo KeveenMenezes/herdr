@@ -39,6 +39,8 @@ pub use self::{
     theme::{parse_color, CustomThemeColors, ModeThemeColors, ThemeConfig, THEME_NAMES},
     window_title::{WindowTitleTemplate, WindowTitleToken},
 };
+#[cfg(test)]
+pub(crate) use model::PaneDimAmount;
 
 pub(crate) use self::keybinds::parse_key_combo;
 pub(crate) use self::write::{update_file_at, write_edit, ConfigEdit};
